@@ -1,0 +1,71 @@
+id: 7c3f9e2a-b841-4d57-a2f6-e5d8c1b90473
+title: "NemesIIS CVE-2026-142748: Suspicious File Creation by IIS Worker Process"
+status: production
+description: >
+  Detects w3wp.exe creating .vb or .cmdline files in Temporary ASP.NET Files that
+  do not match the standard ASP.NET dynamic compilation naming convention, or that
+  land in a path containing winsxs or a parent-directory traversal sequence —
+  both indicators of CVE-2026-142748 (NemesIIS) exploitation. Standard ASP.NET
+  JIT compilation artifacts are explicitly excluded to minimize false positives.
+
+author: Michael Maben
+created: 2026-12-11
+modified: 2026-12-11
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - Microsoft Defender for Endpoint (DeviceFileEvents)
+  index: DeviceFileEvents
+
+detection:
+  kql: |
+    DeviceFileEvents
+    | where ActionType == "FileCreated"
+    | where InitiatingProcessFileName == "w3wp.exe"
+    | where FolderPath has @"\Temporary ASP.NET Files\"
+    | where FileName endswith ".vb" or FileName endswith ".cmdline"
+    | where not(FileName matches regex @"(?i)^App_(Web|Theme|global\.asax|Code|SubCode|Browsers|WebReferences)_[a-z0-9\-\.]+\.(vb|cmdline)$"
+    )
+    | where not(FolderPath has_any (@"\Temporary ASP.NET Files\root\", @"\Temporary ASP.NET Files\appxtender\") and not(FolderPath has "winsxs"))
+    | extend IsSuspiciousPath = iff(FolderPath has "winsxs" or FolderPath has @"\..\..\", 1, 0)
+    | where IsSuspiciousPath == 1 or not(FileName endswith ".vb")
+    | project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, FolderPath, FileName, RequestAccountName, ReportId
+
+tuning:
+  false_positives:
+    - Third-party ASP.NET build providers that emit files with non-standard naming conventions not covered by the App_Web_* regex
+    - ASP.NET applications with custom temp directory configurations pointing outside the standard Temporary ASP.NET Files tree
+    - Known dev/staging IIS servers where non-standard compilation is expected
+  known_fp_rate: low
+  suppression_suggestions:
+    - "| where not(DeviceName in~ (\"known-dev-iis-server\", \"staging-web-01\"))"
+    - "| where not(FileName matches regex @\"your_custom_framework_pattern\")"
+
+performance:
+  typical_runtime: <5s
+  search_mode: scheduled
+  recommended_schedule: "*/15 * * * *"
+
+references:
+  - https://attack.mitre.org/techniques/T1190/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748
+severity: high
+confidence: high
+tags:
+  - iis
+  - cve-2026-142748
+  - nemesiis
+  - asp-net
+  - initial-access
+  - exploit
+  - path-traversal
+  - defender-for-endpoint
+  - webshell

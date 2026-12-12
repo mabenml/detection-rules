@@ -24,6 +24,7 @@ Unless otherwise noted, detections assume:
 
 | ID | Title | Tactic | Severity | Status |
 |---|---|---|---|---|
+| [T1190](detections/initial_access/T1190_nemesiis_asp_tmpfile_write/) | NemesIIS CVE-2026-142748: Suspicious File Creation by IIS Worker Process | Initial Access | High | Production |
 | [T1566.001](detections/initial_access/T1566.001_spearphishing_attachment/) | Suspicious Email Attachment Execution via Outlook | Initial Access | High | Production |
 
 ## Enrichment searches
