@@ -1,0 +1,83 @@
+id: d2e4f6a8-c0b2-4916-8e5a-3f7d1c9b5e2a
+title: "NemesIIS CVE-2026-142748: Probe Pattern in WAF Logs"
+status: production
+description: >
+  Detects network-layer probe requests characteristic of CVE-2026-142748 (NemesIIS)
+  by inspecting WAF or reverse proxy logs for ASP.NET route-manipulation patterns
+  (/(x(a))/ and /(s() and URL-encoded Unicode characters used to test for parser
+  confusion, as well as triple-dot path traversal in ASPX paths. External source IPs
+  only; RFC 1918 and loopback ranges are excluded. Companion to the MDE endpoint
+  rule (T1190_nemesiis_asp_tmpfile_write).
+
+author: Michael Maben
+created: 2026-12-09
+modified: 2026-12-11
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - WAF or reverse proxy logs (vendor-agnostic via macro)
+  index: "waf_events (macro — define index/sourcetype for your WAF or reverse proxy)"
+
+detection:
+  spl: |
+    `waf_events`
+    | eval src_ip = coalesce(src, src_ip, client_ip, c_ip)
+    | where isnotnull(src_ip)
+    | where NOT cidrmatch("10.0.0.0/8", src_ip)
+        AND NOT cidrmatch("172.16.0.0/12", src_ip)
+        AND NOT cidrmatch("192.168.0.0/16", src_ip)
+        AND NOT cidrmatch("127.0.0.0/8", src_ip)
+        AND NOT cidrmatch("169.254.0.0/16", src_ip)
+    | rex field=_raw "(?:uri=|\"GET\s+|\"POST\s+)(?<extracted_uri>/[^\s\"\r\n,]+)"
+    | eval check_uri = lower(coalesce(uri_path, uri, url, extracted_uri, ""))
+    | where match(check_uri, "%e2%80%9d|%e2%80%a8|/\(x\(a\)\)/|/\(s\(")
+        OR (match(check_uri, "\.\.\.") AND match(check_uri, "aspx"))
+    | eval dest_host = coalesce(dest, dest_ip)
+    | eval http_method = coalesce(http_method, method, "unknown")
+    | lookup asset_inventory_lookup ip AS dest_host OUTPUT name AS target_system_name
+    | eval target_system_name = coalesce(target_system_name, "Unmapped System")
+    | eval payload = urldecode(coalesce(uri_query, ""))
+    | eval uri_decoded = urldecode(check_uri)
+    | rex field=_raw "(?i)(?<winsxs_target>/Windows/WinSxS/[^?\s\"/]+)"
+    | eval winsxs_target = coalesce(winsxs_target, "None Detected")
+    | table _time, src_ip, dest_host, target_system_name, http_method, winsxs_target, uri_decoded, payload
+
+tuning:
+  false_positives:
+    - Authorized penetration testing or vulnerability scanning against your own infrastructure
+    - Security research tooling with overlapping probe patterns
+    - Legitimate URL-encoded Unicode in application traffic (highly unlikely for the specific sequences matched)
+    - The `asset_inventory_lookup` name may need to be updated to match your environment's actual lookup
+  known_fp_rate: low
+  suppression_suggestions:
+    - "| where NOT cidrmatch(\"your_pentest_range/24\", src_ip)"
+    - "| where NOT (src_ip IN (\"known_scanner_1\", \"known_scanner_2\"))"
+
+performance:
+  typical_runtime: <5s
+  search_mode: scheduled
+  recommended_schedule: "*/5 * * * *"
+
+references:
+  - https://attack.mitre.org/techniques/T1190/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748
+severity: high
+confidence: medium
+tags:
+  - iis
+  - cve-2026-142748
+  - nemesiis
+  - asp-net
+  - initial-access
+  - exploit
+  - path-traversal
+  - waf
+  - probe-detection
