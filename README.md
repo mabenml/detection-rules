@@ -8,6 +8,11 @@ tuning notes drawn from real-world deployment experience.
 > have been generalized. Detections should be adapted to your data model and tested before
 > production deployment.
 
+> **Authorship:** All detection logic in this repository is human-authored and validated in
+> production environments. AI tooling (Claude Code) is used only for repository workflow —
+> file scaffolding, documentation formatting, and git operations — and has no involvement
+> in writing or modifying detection logic.
+
 ## Structure
 
 Rules are organized by MITRE ATT&CK tactic. Each detection lives in its own directory
