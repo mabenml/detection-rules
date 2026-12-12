@@ -33,6 +33,14 @@ Unless otherwise noted, detections assume:
 | [T1190](detections/initial_access/T1190_nemesiis_route_probe/) | NemesIIS CVE-2026-142748: Probe Pattern in WAF Logs | Initial Access | High | Production |
 | [T1566.001](detections/initial_access/T1566.001_spearphishing_attachment/) | Suspicious Email Attachment Execution via Outlook | Initial Access | High | Production |
 
+## Threat hunts
+
+Manual hunting queries for targeted investigation — not designed for scheduled alerting.
+
+| Name | Title | Platform | Status |
+|---|---|---|---|
+| [nemesiis_cve_2026_142748](hunts/nemesiis_cve_2026_142748/) | NemesIIS CVE-2026-142748: Post-Alert Threat Hunt | MDE Advanced Hunting | Production |
+
 ## Enrichment searches
 
 | Name | Title | Status |

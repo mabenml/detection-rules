@@ -1,0 +1,105 @@
+id: a9b5c3e7-f214-4d08-b6e1-7c2d9f4a8e1b
+title: "NemesIIS CVE-2026-142748: Post-Alert Threat Hunt"
+type: threat_hunt
+status: production
+description: >
+  Manual MDE Advanced Hunting query for targeted investigation of CVE-2026-142748
+  (NemesIIS) activity on a known or suspected host. Unions three signal categories
+  — suspicious child processes spawned by w3wp.exe, file artifacts in winsxs or
+  Temporary ASP.NET Files, and outbound network connections from w3wp.exe — into a
+  single chronological timeline. Intended for post-alert triage or proactive hunting
+  on IIS hosts; not designed for scheduled alerting.
+
+author: Michael Maben
+created: 2026-12-11
+modified: 2026-12-11
+
+mitre:
+  tactics:
+    - initial_access
+    - execution
+    - command_and_control
+  techniques:
+    - T1190
+    - T1059
+    - T1071
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - DeviceProcessEvents
+    - DeviceFileEvents
+    - DeviceNetworkEvents
+
+parameters:
+  - name: TargetDevices
+    description: "FQDN(s) of the IIS host(s) to investigate — DeviceName is typically the FQDN in MDE"
+    example: '["webserver01.corp.example.com"]'
+  - name: ExcludedRanges
+    description: "Your organization's own public IP ranges, excluded to suppress internal scanner noise"
+    example: '["203.0.113.0/24"]'
+  - name: LookbackStart
+    description: "Start of the investigation window; narrow this to the suspected compromise timeframe"
+    default: "ago(7d)"
+  - name: LookbackEnd
+    description: "End of the investigation window"
+    default: "now()"
+
+hunt:
+  kql: |
+    let TargetDevices = dynamic(["<device-fqdn>"]);                // DeviceName is typically the FQDN
+    let ExcludedRanges = dynamic(["<your-public-cidr>"]);          // org-owned public ranges: replace
+    let NonRoutable = dynamic(["127.0.0.0/8", "169.254.0.0/16"]);  // universal: leave as-is
+    let LookbackStart = ago(7d);                                   // narrow to the window of interest
+    let LookbackEnd = now();
+    let SuspiciousChildren = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "cscript.exe", "wscript.exe",
+        "certutil.exe", "rundll32.exe", "mshta.exe", "whoami.exe", "net.exe", "nltest.exe", "vbc.exe", "csc.exe"]);
+    union
+    (
+        DeviceProcessEvents
+        | where Timestamp between (LookbackStart .. LookbackEnd)
+        | where DeviceName in~ (TargetDevices)
+        | where InitiatingProcessFileName =~ "w3wp.exe"
+        | where FileName in~ (SuspiciousChildren)
+        | project Timestamp, DeviceName, Category = "Process Spawning", InitiatingProcessFileName,
+            Artifact = FileName, Detail = ProcessCommandLine, AccountName = InitiatingProcessAccountName
+    ),
+    (
+        DeviceFileEvents
+        | where Timestamp between (LookbackStart .. LookbackEnd)
+        | where DeviceName in~ (TargetDevices)
+        | where InitiatingProcessFileName =~ "w3wp.exe"
+        | where FolderPath has "winsxs"
+            or (FolderPath has "temporary asp.net files" and (FileName endswith ".vb" or FileName endswith ".cmdline"))
+        | project Timestamp, DeviceName, Category = "File Artifact", InitiatingProcessFileName,
+            Artifact = FileName, Detail = FolderPath, AccountName = InitiatingProcessAccountName
+    ),
+    (
+        DeviceNetworkEvents
+        | where Timestamp between (LookbackStart .. LookbackEnd)
+        | where DeviceName in~ (TargetDevices)
+        | where InitiatingProcessFileName =~ "w3wp.exe"
+        | where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed")
+        | where RemoteIPType !in ("Private", "Loopback", "LinkLocal")
+        | extend RemoteIPv4 = iff(RemoteIP startswith "::ffff:", substring(RemoteIP, 7), RemoteIP)
+        | where not(coalesce(ipv4_is_private(RemoteIPv4), false))
+        | where not(coalesce(ipv4_is_in_any_range(RemoteIPv4, NonRoutable), false))
+        | where not(coalesce(ipv4_is_in_any_range(RemoteIPv4, ExcludedRanges), false))
+        | project Timestamp, DeviceName, Category = "Outbound Network", InitiatingProcessFileName,
+            Artifact = RemoteUrl, Detail = strcat(RemoteIPv4, ":", tostring(RemotePort)),
+            AccountName = InitiatingProcessAccountName
+    )
+    | sort by Timestamp desc
+
+references:
+  - https://attack.mitre.org/techniques/T1190/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748
+tags:
+  - iis
+  - cve-2026-142748
+  - nemesiis
+  - asp-net
+  - threat-hunt
+  - defender-for-endpoint
+  - incident-response
