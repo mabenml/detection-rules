@@ -38,17 +38,21 @@ detection:
         AND NOT cidrmatch("169.254.0.0/16", src_ip)
     | rex field=_raw "(?:uri=|\"GET\s+|\"POST\s+)(?<extracted_uri>/[^\s\"\r\n,]+)"
     | eval check_uri = lower(coalesce(uri_path, uri, url, extracted_uri, ""))
-    | where match(check_uri, "%e2%80%9d|%e2%80%a8|/\(x\(a\)\)/|/\(s\(")
-        OR (match(check_uri, "\.\.\.") AND match(check_uri, "aspx"))
-    | eval dest_host = coalesce(dest, dest_ip)
-    | eval http_method = coalesce(http_method, method, "unknown")
-    | lookup asset_inventory_lookup ip AS dest_host OUTPUT name AS target_system_name
-    | eval target_system_name = coalesce(target_system_name, "Unmapped System")
-    | eval payload = urldecode(coalesce(uri_query, ""))
-    | eval uri_decoded = urldecode(check_uri)
-    | rex field=_raw "(?i)(?<winsxs_target>/Windows/WinSxS/[^?\s\"/]+)"
-    | eval winsxs_target = coalesce(winsxs_target, "None Detected")
-    | table _time, src_ip, dest_host, target_system_name, http_method, winsxs_target, uri_decoded, payload
+    | where like(check_uri, "%e2%80%9d%")
+        OR like(check_uri, "%e2%80%a8%")
+        OR like(check_uri, "%/(x(a))/%")
+        OR like(check_uri, "%/(s(%)%")
+        OR like(check_uri, "%shared%sub%new%")
+        OR (like(check_uri, "%...%") AND like(check_uri, "%aspx%"))
+        | eval dest_host = coalesce(dest, dest_ip)
+        | eval http_method = coalesce(http_method, method, "unknown")
+        | lookup asset_inventory_lookup ip AS dest_host OUTPUT name AS target_system_name
+        | eval target_system_name = coalesce(target_system_name, "Unmapped System")
+        | eval payload = urldecode(coalesce(uri_query, ""))
+        | eval uri_decoded = urldecode(check_uri)
+        | rex field=_raw "(?i)(?<winsxs_target>/Windows/WinSxS/[^?\s\"/]+)"
+        | eval winsxs_target = coalesce(winsxs_target, "None Detected")
+        | table _time, src_ip, dest_host, target_system_name, http_method, winsxs_target, uri_decoded, payload
 
 tuning:
   false_positives:
