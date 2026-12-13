@@ -1,0 +1,76 @@
+id: 0ca87e0c-bf48-4437-b884-d40eef0a8a9f
+title: "Cleartext Password in PowerShell Script"
+status: production
+description: >
+  Detects hardcoded cleartext credentials (passwords, secrets, API keys, tokens) in
+  PowerShell script files by inspecting Script Block Logging (Event ID 4104) for
+  credential-named variable assignments and ConvertTo-SecureString string literals.
+  Credentials stored in scripts at rest are readily harvested by adversaries with
+  file system access (T1552.001) and represent a credential hygiene exposure.
+
+author: Michael Maben
+created: 2023-03-18
+modified: 2026-12-12
+
+mitre:
+  tactics:
+    - credential_access
+  techniques:
+    - T1552.001
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - PowerShell Script Block Logging (Microsoft-Windows-PowerShell/Operational, Event ID 4104)
+  index: "powershell_scriptblock (macro — define index/sourcetype for PowerShell Operational logs)"
+
+detection:
+  spl: |
+    `powershell_scriptblock`   ``` e.g. index=<your_index> EventCode=4104 ```
+        ("$pass" OR "$password" OR "$passwd" OR "$pwd" OR "$cred" OR "$credential" OR "$creds" OR "$credentials" OR "$secret" OR "$api_key" OR "$api_token" OR "$token") Path=* NOT `powershell_cred_allowlist`
+    | rex field=_raw max_match=0 "(?i)\$\w*(?:pass(?:word|wd)?|pwd|cred(?:ential)?s?|secret|api_?key|token)\w*\s*=\s*['\"](?<assigned_secret>[^'\"\r\n]{2,})['\"]"
+    | rex field=_raw max_match=0 "(?i)ConvertTo-SecureString(?:\s+-\w+(?::\$\w+)?)*+\s+['\"](?<securestring_secret>[^'\"\r\n]{2,})['\"]"
+    | rex field=_raw max_match=0 "(?i)['\"](?<piped_secret>[^'\"\r\n]{2,})['\"]\s*\|\s*ConvertTo-SecureString"
+    | rex field=_raw max_match=0 "(?i)\$\w*(?:user(?:name)?|usr|login)\w*\s*=\s*['\"](?<UserInScript>[^'\"\r\n]{2,})['\"]"
+    | eval ClearTextPassword = mvappend(assigned_secret, securestring_secret, piped_secret)
+    | eval ClearTextPassword = mvfilter(NOT match(ClearTextPassword, "(?i)^(\$|https?://|[a-z]:|changeme$|password$|\*+$|<.+>$)"))
+    | where isnotnull(ClearTextPassword)
+    | mvexpand ClearTextPassword
+    | stats count
+            values(host) AS hosts
+            values(Path) AS scripts
+            values(user) AS executed_by
+            values(UserInScript) AS accounts_in_script
+            min(_time) AS first_seen
+            max(_time) AS last_seen
+            BY ClearTextPassword
+    | convert ctime(first_seen) ctime(last_seen)
+    | sort - count
+
+tuning:
+  false_positives:
+    - Vendor or default scripts containing example/placeholder credentials or login directions in comments — add to the `powershell_cred_allowlist` macro
+    - Scripts that assign non-secret values to credential-named variables (e.g. token names, parameter labels, credential target names)
+    - Lab, training, or test scripts with intentionally dummy credentials
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Define `powershell_cred_allowlist` with known-benign script paths, e.g. (Path=\"C:\\\\Program Files\\\\Vendor\\\\*\" OR Path=\"*\\\\Modules\\\\*\\\\Examples\\\\*\")"
+    - "| where NOT match(ClearTextPassword, \"(?i)^(example|placeholder|dummy|test)\")"
+
+performance:
+  typical_runtime: "<5s"
+  search_mode: scheduled
+  recommended_schedule: "0 0 * * *"
+
+references:
+  - https://attack.mitre.org/techniques/T1552/001/
+  - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_logging_windows
+severity: medium
+confidence: medium
+tags:
+  - powershell
+  - credential-access
+  - cleartext-credentials
+  - script-block-logging
+  - credential-hygiene
