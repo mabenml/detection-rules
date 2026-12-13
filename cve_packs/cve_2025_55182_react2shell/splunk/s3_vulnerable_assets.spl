@@ -1,0 +1,10 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_detected max(_time) AS last_detected
+    values(Vulnerabilities.signature) AS signature
+    values(Vulnerabilities.severity) AS severity
+    FROM datamodel=Vulnerabilities
+    WHERE Vulnerabilities.cve IN ("CVE-2025-55182", "CVE-2025-66478")
+    BY Vulnerabilities.dest
+| rename Vulnerabilities.* AS *
+| convert ctime(first_detected) ctime(last_detected)
+| sort - last_detected

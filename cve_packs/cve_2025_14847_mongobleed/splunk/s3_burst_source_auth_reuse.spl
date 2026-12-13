@@ -1,0 +1,20 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_seen max(_time) AS last_seen
+    values(Authentication.user) AS user values(Authentication.app) AS app
+    FROM datamodel=Authentication
+    WHERE Authentication.action="success"
+      [| tstats summariesonly=true allow_old_summaries=true count AS connections
+           FROM datamodel=Network_Traffic.All_Traffic
+           WHERE `mongodb_ports` All_Traffic.action="allowed" earliest=-7d
+           BY _time span=1m All_Traffic.src All_Traffic.dest
+       | stats sum(connections) AS total_connections max(connections) AS peak_conn_per_min BY All_Traffic.src All_Traffic.dest
+       | where total_connections >= 100 AND peak_conn_per_min >= 500
+       | rename All_Traffic.src AS Authentication.src
+       | dedup Authentication.src
+       | append [| makeresults | eval Authentication.src="__no_burst_sources__"]
+       | fields Authentication.src ]
+    BY Authentication.src Authentication.dest
+| rename Authentication.* AS *
+| eval severity = "high", cve = "CVE-2025-14847", signature = "Successful authentication from MongoBleed burst source (possible leaked-credential reuse)"
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, src, dest, app, user, count

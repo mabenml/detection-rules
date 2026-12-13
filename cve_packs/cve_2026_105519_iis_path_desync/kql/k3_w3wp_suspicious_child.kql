@@ -1,0 +1,21 @@
+let DiscoveryBins = dynamic(["whoami.exe", "hostname.exe", "ipconfig.exe", "tasklist.exe", "netstat.exe", "net.exe",
+                             "net1.exe", "route.exe", "systeminfo.exe", "nltest.exe", "quser.exe"]);
+DeviceProcessEvents
+| where Timestamp > ago(1d)
+| where InitiatingProcessFileName in~ ("w3wp.exe", "iisexpress.exe")
+| where FileName in~ (DiscoveryBins)
+        or FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "mshta.exe",
+                         "rundll32.exe", "regsvr32.exe", "cscript.exe", "wscript.exe", "wmic.exe", "reg.exe", "sc.exe", "schtasks.exe")
+| extend AppPool = extract(@"(?i)-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+| extend EncodedBlob = extract(@"(?i)\s[-/]e(?:c|n[a-z]*)?\s+([A-Za-z0-9+/]{16,}={0,2})", 1, ProcessCommandLine)
+| extend Decoded = iff(isnotempty(EncodedBlob), replace_regex(base64_decode_tostring(EncodedBlob), @"\x00", ""), "")
+| extend Severity = case(
+      ProcessCommandLine matches regex @"(?i)machinekey|validationkey|decryptionkey|autogenkeys|web\.config|frombase64string|downloadstring|invoke-webrequest|mimikatz|sekurlsa|lsass"
+        or Decoded matches regex @"(?i)machinekey|validationkey|decryptionkey|autogenkeys|web\.config|downloadstring|invoke-webrequest", "Critical",
+      FileName in~ (DiscoveryBins)
+        or ProcessCommandLine matches regex @"(?i)\b(whoami|hostname|ipconfig|tasklist|netstat\s+-ano|net\s+user|route\s+print)\b", "High",
+      "Medium")
+| extend CVE = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)"
+| project Timestamp, DeviceId, DeviceName, Severity, CVE, AppPool, AccountName, InitiatingProcessCommandLine,
+          FileName, ProcessCommandLine, Decoded, ReportId
+| order by Timestamp desc

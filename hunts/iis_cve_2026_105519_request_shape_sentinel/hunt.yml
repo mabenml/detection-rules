@@ -1,0 +1,59 @@
+id: 7b121df4-8d59-4f55-ae7f-b99759b6475e
+title: "IIS CVE-2026-105519: Request-Shape Hunt on W3CIISLog (Sentinel)"
+type: threat_hunt
+status: production
+description: >
+  Microsoft's published request-marker hunt for Sentinel workspaces that ingest IIS logs, with WebResource.axd counted only when combined with another marker.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#K-opt"
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: microsoft_sentinel
+  data_sources:
+    - "W3CIISLog (Microsoft Sentinel, via AMA/MMA)"
+
+lookback: "Last 14 days"
+
+hunt:
+  kql: |
+    W3CIISLog
+    | where TimeGenerated > ago(14d)
+    | extend Uri = tolower(strcat(csUriStem, iff(isempty(csUriQuery) or csUriQuery == "-", "", strcat("?", csUriQuery))))
+    | extend UriDec = url_decode(Uri)
+    | extend CookielessX = UriDec contains "(x(",
+             QueryBoundaryTraversal = UriDec contains "/..?",
+             BackslashTraversal = UriDec matches regex @"\\\.\.",
+             EncodedTraversal = Uri contains "%2e%2e" or Uri contains "%5c%2e%2e"
+    | where CookielessX or QueryBoundaryTraversal or BackslashTraversal or EncodedTraversal
+    | extend WebResourceDesync = UriDec contains "webresource.axd"
+    | extend Severity = case(WebResourceDesync or (CookielessX and (QueryBoundaryTraversal or BackslashTraversal or EncodedTraversal)), "Critical",
+                             CookielessX or QueryBoundaryTraversal or BackslashTraversal, "High",
+                             "Medium")
+    | extend CVE = iff(CookielessX and csMethod =~ "POST", "CVE-2026-105519 and/or CVE-2026-142748 (NemesIIS)", "CVE-2026-105519")
+    | summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Requests = count(),
+                Uris = make_set(Uri, 20), Statuses = make_set(scStatus), UserAgents = make_set(csUserAgent, 5),
+                Severity = max(case(Severity == "Critical", 3, Severity == "High", 2, 1)), CVEs = make_set(CVE)
+                by cIP, Computer
+    | extend Severity = case(Severity == 3, "Critical", Severity == 2, "High", "Medium")
+    | order by Severity asc, Requests desc
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1190/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - threat-hunt
+  - sentinel

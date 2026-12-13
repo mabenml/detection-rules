@@ -1,0 +1,72 @@
+id: c70012d1-e567-4af8-bdbd-21e331e909c0
+title: "ToolShell CVE-2025-53770: Web Shell Written to SharePoint LAYOUTS Directory (Defender)"
+status: production
+description: >
+  KQL version of the LAYOUTS web shell detection: files created, modified or renamed in the SharePoint LAYOUTS directory that match ToolShell names, are written by w3wp.exe or a shell / LOLBin, or are new server-side scripts.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#K3"
+
+mitre:
+  tactics:
+    - persistence
+  techniques:
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "Microsoft Defender for Endpoint (DeviceFileEvents)"
+  index: "DeviceFileEvents"
+
+detection:
+  kql: |
+    let ToolShellFileRegex = @"(?i)(spinstall|spupdate|splogoutlayout|sp\.ui\.titleview|queryruleaddtool|clientid|debug_dev|^info3\.aspx$|^xxx\.aspx$|^3plx\.aspx$)";
+    DeviceFileEvents
+    | where Timestamp > ago(1d)
+    | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+    | where FolderPath matches regex @"(?i)\\(web server extensions|webser~1)\\1[56]\\template\\layouts\\"
+    | extend KnownName   = FileName matches regex ToolShellFileRegex
+    | extend ShellWriter = InitiatingProcessFileName in~ ("w3wp.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "cscript.exe",
+                                                           "wscript.exe", "mshta.exe", "certutil.exe", "curl.exe", "bitsadmin.exe")
+    | extend ServerScript = FileName matches regex @"(?i)\.(aspx|ashx|asmx|asax|svc)$"
+    | where KnownName or ShellWriter or ServerScript
+    // Tuning: exclude SharePoint patch/installer writers observed in your CU windows, e.g.
+    // | where not(InitiatingProcessFileName in~ ("<validated installer process names>"))
+    | extend Severity = iff(KnownName or ShellWriter, "Critical", "Medium")
+    | extend CVE = "CVE-2025-53770 / CVE-2025-53771"
+    | project Timestamp, DeviceId, DeviceName, Severity, CVE, ActionType, FolderPath, FileName, SHA256,
+              InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName,
+              InitiatingProcessAccountName, KnownName, ShellWriter, ReportId
+    | order by Timestamp desc
+
+tuning:
+  false_positives:
+    - "SharePoint cumulative updates and language packs"
+    - "Third-party SharePoint solution deployments"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "| where not(InitiatingProcessFileName in~ (\"<validated installer process names>\"))"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: "Every 24 hours"
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://attack.mitre.org/techniques/T1505/003/
+severity: critical
+confidence: medium
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - persistence
+  - defender-for-endpoint

@@ -1,0 +1,24 @@
+let FixedVersions = datatable(Branch:string, FixedVersion:string)
+    ["4.4", "4.4.30", "5.0", "5.0.32", "6.0", "6.0.27", "7.0", "7.0.28", "8.0", "8.0.17", "8.2", "8.2.3"];
+let ByVersion = DeviceTvmSoftwareInventory
+    | where SoftwareName has "mongodb"
+    | extend CleanVersion = extract(@"^(\d+\.\d+\.\d+)", 1, SoftwareVersion)   // strip build suffixes so parse_version never returns null
+    | extend Branch = extract(@"^(\d+\.\d+)", 1, CleanVersion)
+    | join kind=leftouter FixedVersions on Branch
+    | extend Status = case(
+          isempty(CleanVersion), "Unknown version format - verify manually",
+          parse_version(CleanVersion) < parse_version("4.4.0"), "Vulnerable - EOL branch (3.6/4.0/4.2), no fix",
+          isempty(FixedVersion), "Unknown branch - verify manually",
+          parse_version(CleanVersion) < parse_version(FixedVersion), "Vulnerable",
+          "Fixed")
+    | project DeviceId, DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion, FixedVersion, Status;
+let ByCve = DeviceTvmSoftwareVulnerabilities
+    | where CveId == "CVE-2025-14847"
+    | project DeviceId, DeviceName, SoftwareVendor, SoftwareName, SoftwareVersion,
+              FixedVersion = RecommendedSecurityUpdate, Status = "Vulnerable (TVM CVE mapping)";
+union ByVersion, ByCve
+| summarize Statuses = make_set(Status), Software = make_set(strcat(SoftwareName, " ", SoftwareVersion)),
+            FixedIn = make_set(FixedVersion) by DeviceId, DeviceName
+| where Statuses has "Vulnerable" or Statuses has "Unknown"
+| extend CVE = "CVE-2025-14847"
+| order by DeviceName asc

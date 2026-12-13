@@ -1,0 +1,60 @@
+id: 095d30b2-0a85-4d29-b4ef-552086d2f076
+title: "MongoBleed CVE-2025-14847: Successful Authentications from Burst Sources"
+type: threat_hunt
+status: draft
+description: >
+  Pivots from sources that matched the MongoBleed connection-burst logic in the last 7 days to successful logons anywhere in the CIM Authentication data model, to catch reuse of leaked credentials (Wiz reports leaked secrets are reused after exploitation).
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#S3"
+
+mitre:
+  tactics:
+    - initial_access
+    - persistence
+  techniques:
+    - T1078
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Authentication data model"
+    - "CIM Network_Traffic data model"
+
+lookback: "Last 7 days"
+
+hunt:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(Authentication.user) AS user values(Authentication.app) AS app
+        FROM datamodel=Authentication
+        WHERE Authentication.action="success"
+          [| tstats summariesonly=true allow_old_summaries=true count AS connections
+               FROM datamodel=Network_Traffic.All_Traffic
+               WHERE `mongodb_ports` All_Traffic.action="allowed" earliest=-7d
+               BY _time span=1m All_Traffic.src All_Traffic.dest
+           | stats sum(connections) AS total_connections max(connections) AS peak_conn_per_min BY All_Traffic.src All_Traffic.dest
+           | where total_connections >= 100 AND peak_conn_per_min >= 500
+           | rename All_Traffic.src AS Authentication.src
+           | dedup Authentication.src
+           | append [| makeresults | eval Authentication.src="__no_burst_sources__"]
+           | fields Authentication.src ]
+        BY Authentication.src Authentication.dest
+    | rename Authentication.* AS *
+    | eval severity = "high", cve = "CVE-2025-14847", signature = "Successful authentication from MongoBleed burst source (possible leaked-credential reuse)"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, src, dest, app, user, count
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+  - https://attack.mitre.org/techniques/T1078/
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - threat-hunt

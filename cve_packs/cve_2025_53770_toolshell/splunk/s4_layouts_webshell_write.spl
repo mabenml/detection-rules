@@ -1,0 +1,19 @@
+`sysmon` EventCode=11 TargetFilename="*\\LAYOUTS\\*"
+| search NOT `toolshell_layouts_file_exclusions`
+| eval file_lc = lower(TargetFilename), image_lc = lower(Image)
+| where match(file_lc, "\\\\(web server extensions|webser~1)\\\\1[56]\\\\template\\\\layouts\\\\")
+| eval file_name = mvindex(split(file_lc, "\\"), -1)
+| eval indicators = mvappend(
+      if(match(file_name, "spinstall|spupdate|splogoutlayout|sp\.ui\.titleview|queryruleaddtool|clientid|debug_dev|^info3\.aspx$|^xxx\.aspx$|^3plx\.aspx$"), "known_toolshell_filename", null()),
+      if(match(image_lc, "\\\\(w3wp|cmd|powershell|pwsh|cscript|wscript|mshta|certutil|curl|bitsadmin)\.exe$"), "written_by_web_or_shell_process", null()),
+      if(match(file_name, "\.(aspx|ashx|asmx|asax|svc)$"), "new_server_script_in_layouts", null()))
+| where isnotnull(indicators)
+| stats count min(_time) AS first_seen max(_time) AS last_seen
+        values(indicators) AS indicators values(TargetFilename) AS file_path values(Image) AS writing_process values(User) AS user
+        BY Computer
+| eval severity = case(isnotnull(mvfind(indicators, "^(known_toolshell_filename|written_by_web_or_shell_process)$")), "critical",
+                       true(), "medium")
+| eval cve = "CVE-2025-53770 / CVE-2025-53771", signature = "Web shell / script dropped in SharePoint LAYOUTS directory"
+| rename Computer AS dest
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, dest, user, writing_process, file_path, indicators, count

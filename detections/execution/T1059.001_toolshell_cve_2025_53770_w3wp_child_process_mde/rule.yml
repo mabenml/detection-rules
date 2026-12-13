@@ -1,0 +1,81 @@
+id: 86fd5b4c-7881-47c7-b3b5-618646966177
+title: "ToolShell CVE-2025-53770: w3wp.exe Spawning Shells with Encoded Command Decode (Defender)"
+status: production
+description: >
+  Based on Microsoft's 'Post-exploitation PowerShell dropping web shell' hunt: w3wp.exe spawning shells and LOLBins, with in-line decoding of -EncodedCommand so ToolShell terms and LAYOUTS paths are matched inside encoded payloads.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#K2"
+
+mitre:
+  tactics:
+    - execution
+    - persistence
+  techniques:
+    - T1059.001
+    - T1059.003
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "Microsoft Defender for Endpoint (DeviceProcessEvents)"
+  index: "DeviceProcessEvents"
+
+detection:
+  kql: |
+    let ToolShellTerms = dynamic(["spinstall", "spupdate", "SpLogoutLayout", "SP.UI.TitleView", "queryruleaddtool",
+                                  "ClientId", "debug_dev", "MachineKey", "ValidationKey", "DecryptionKey"]);
+    DeviceProcessEvents
+    | where Timestamp > ago(1d)
+    | where InitiatingProcessFileName =~ "w3wp.exe"
+    | where FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "net1.exe", "nltest.exe",
+                          "systeminfo.exe", "tasklist.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "mshta.exe",
+                          "rundll32.exe", "regsvr32.exe", "cscript.exe", "wscript.exe", "wmic.exe", "reg.exe", "sc.exe",
+                          "schtasks.exe", "psexec.exe", "psexec64.exe", "procdump.exe", "procdump64.exe")
+    | extend AppPool = extract(@"(?i)-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+    | extend EncodedBlob = extract(@"(?i)\s[-/]e(?:c|n[a-z]*)?\s+([A-Za-z0-9+/]{16,}={0,2})", 1, ProcessCommandLine)
+    | extend Decoded = iff(isnotempty(EncodedBlob), replace_regex(base64_decode_tostring(EncodedBlob), @"\x00", ""), "")
+    | extend LayoutsPath = (ProcessCommandLine matches regex @"(?i)(web server extensions|webser~1)\\1[56]\\template\\layouts"
+                            or Decoded matches regex @"(?i)(web server extensions|webser~1)\\1[56]\\template\\layouts")
+    | extend KnownTerm = (ProcessCommandLine has_any (ToolShellTerms) or Decoded has_any (ToolShellTerms)
+                          or ProcessCommandLine contains "JABiAGEAcwBlADYANABTAHQAcgBpAG4AZwAgAD0")
+    | extend Severity = case(KnownTerm or LayoutsPath, "Critical",
+                             isnotempty(EncodedBlob) or ProcessCommandLine has_any ("FromBase64String", "Set-Content", "psexec", "sekurlsa", "lsass"), "High",
+                             "Medium")
+    | extend CVE = "CVE-2025-53770 / CVE-2025-53771"
+    | project Timestamp, DeviceId, DeviceName, Severity, CVE, AppPool, AccountName,
+              InitiatingProcessCommandLine, FileName, ProcessCommandLine, Decoded, LayoutsPath, KnownTerm, ReportId
+    | order by Timestamp desc
+
+tuning:
+  false_positives:
+    - "Application-specific tooling launched by IIS applications"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "| where not(DeviceName in~ (\"<known_server>\") and ProcessCommandLine has \"<known_good>\")"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: "Every 24 hours"
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1059/003/
+  - https://attack.mitre.org/techniques/T1505/003/
+severity: critical
+confidence: medium
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - execution
+  - defender-for-endpoint

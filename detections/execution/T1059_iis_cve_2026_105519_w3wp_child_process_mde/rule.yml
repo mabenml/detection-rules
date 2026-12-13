@@ -1,0 +1,81 @@
+id: bb597f33-e4e3-45fe-b5f7-bbe232647046
+title: "IIS CVE-2026-105519: Suspicious Child Process of IIS Worker Process (Defender)"
+status: production
+description: >
+  KQL version of the w3wp.exe child-process detection, including Microsoft's 'Discovery commands from w3wp.exe' list and in-line decoding of -EncodedCommand.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#K3"
+
+mitre:
+  tactics:
+    - execution
+    - discovery
+  techniques:
+    - T1059.001
+    - T1059.003
+    - T1033
+    - T1082
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "Microsoft Defender for Endpoint (DeviceProcessEvents)"
+  index: "DeviceProcessEvents"
+
+detection:
+  kql: |
+    let DiscoveryBins = dynamic(["whoami.exe", "hostname.exe", "ipconfig.exe", "tasklist.exe", "netstat.exe", "net.exe",
+                                 "net1.exe", "route.exe", "systeminfo.exe", "nltest.exe", "quser.exe"]);
+    DeviceProcessEvents
+    | where Timestamp > ago(1d)
+    | where InitiatingProcessFileName in~ ("w3wp.exe", "iisexpress.exe")
+    | where FileName in~ (DiscoveryBins)
+            or FileName in~ ("cmd.exe", "powershell.exe", "pwsh.exe", "certutil.exe", "bitsadmin.exe", "curl.exe", "mshta.exe",
+                             "rundll32.exe", "regsvr32.exe", "cscript.exe", "wscript.exe", "wmic.exe", "reg.exe", "sc.exe", "schtasks.exe")
+    | extend AppPool = extract(@"(?i)-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+    | extend EncodedBlob = extract(@"(?i)\s[-/]e(?:c|n[a-z]*)?\s+([A-Za-z0-9+/]{16,}={0,2})", 1, ProcessCommandLine)
+    | extend Decoded = iff(isnotempty(EncodedBlob), replace_regex(base64_decode_tostring(EncodedBlob), @"\x00", ""), "")
+    | extend Severity = case(
+          ProcessCommandLine matches regex @"(?i)machinekey|validationkey|decryptionkey|autogenkeys|web\.config|frombase64string|downloadstring|invoke-webrequest|mimikatz|sekurlsa|lsass"
+            or Decoded matches regex @"(?i)machinekey|validationkey|decryptionkey|autogenkeys|web\.config|downloadstring|invoke-webrequest", "Critical",
+          FileName in~ (DiscoveryBins)
+            or ProcessCommandLine matches regex @"(?i)\b(whoami|hostname|ipconfig|tasklist|netstat\s+-ano|net\s+user|route\s+print)\b", "High",
+          "Medium")
+    | extend CVE = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)"
+    | project Timestamp, DeviceId, DeviceName, Severity, CVE, AppPool, AccountName, InitiatingProcessCommandLine,
+              FileName, ProcessCommandLine, Decoded, ReportId
+    | order by Timestamp desc
+
+tuning:
+  false_positives:
+    - "Application-specific tooling launched by IIS applications"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "| where not(DeviceName in~ (\"<known_server>\") and ProcessCommandLine has \"<known_good>\")"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: "Every 24 hours"
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1059/003/
+  - https://attack.mitre.org/techniques/T1033/
+  - https://attack.mitre.org/techniques/T1082/
+  - https://attack.mitre.org/techniques/T1505/003/
+severity: critical
+confidence: medium
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - execution
+  - defender-for-endpoint

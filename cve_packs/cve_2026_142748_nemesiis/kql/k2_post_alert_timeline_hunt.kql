@@ -1,0 +1,43 @@
+let TargetDevices = dynamic(["<device-fqdn>"]);                // DeviceName is typically the FQDN
+let ExcludedRanges = dynamic(["<your-public-cidr>"]);          // org-owned public ranges: replace
+let NonRoutable = dynamic(["127.0.0.0/8", "169.254.0.0/16"]);  // universal: leave as-is
+let LookbackStart = ago(7d);                                   // narrow to the window of interest
+let LookbackEnd = now();
+let SuspiciousChildren = dynamic(["cmd.exe", "powershell.exe", "pwsh.exe", "cscript.exe", "wscript.exe",
+    "certutil.exe", "rundll32.exe", "mshta.exe", "whoami.exe", "net.exe", "nltest.exe", "vbc.exe", "csc.exe"]);
+union
+(
+    DeviceProcessEvents
+    | where Timestamp between (LookbackStart .. LookbackEnd)
+    | where DeviceName in~ (TargetDevices)
+    | where InitiatingProcessFileName =~ "w3wp.exe"
+    | where FileName in~ (SuspiciousChildren)
+    | project Timestamp, DeviceName, Category = "Process Spawning", InitiatingProcessFileName,
+        Artifact = FileName, Detail = ProcessCommandLine, AccountName = InitiatingProcessAccountName
+),
+(
+    DeviceFileEvents
+    | where Timestamp between (LookbackStart .. LookbackEnd)
+    | where DeviceName in~ (TargetDevices)
+    | where InitiatingProcessFileName =~ "w3wp.exe"
+    | where FolderPath has "winsxs"
+        or (FolderPath has "temporary asp.net files" and (FileName endswith ".vb" or FileName endswith ".cmdline"))
+    | project Timestamp, DeviceName, Category = "File Artifact", InitiatingProcessFileName,
+        Artifact = FileName, Detail = FolderPath, AccountName = InitiatingProcessAccountName
+),
+(
+    DeviceNetworkEvents
+    | where Timestamp between (LookbackStart .. LookbackEnd)
+    | where DeviceName in~ (TargetDevices)
+    | where InitiatingProcessFileName =~ "w3wp.exe"
+    | where ActionType in ("ConnectionSuccess", "ConnectionAttempt", "ConnectionFailed")
+    | where RemoteIPType !in ("Private", "Loopback", "LinkLocal")
+    | extend RemoteIPv4 = iff(RemoteIP startswith "::ffff:", substring(RemoteIP, 7), RemoteIP)
+    | where not(coalesce(ipv4_is_private(RemoteIPv4), false))
+    | where not(coalesce(ipv4_is_in_any_range(RemoteIPv4, NonRoutable), false))
+    | where not(coalesce(ipv4_is_in_any_range(RemoteIPv4, ExcludedRanges), false))
+    | project Timestamp, DeviceName, Category = "Outbound Network", InitiatingProcessFileName,
+        Artifact = RemoteUrl, Detail = strcat(RemoteIPv4, ":", tostring(RemotePort)),
+        AccountName = InitiatingProcessAccountName
+)
+| sort by Timestamp desc

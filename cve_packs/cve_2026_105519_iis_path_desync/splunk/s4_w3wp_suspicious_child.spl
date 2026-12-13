@@ -1,0 +1,21 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_seen max(_time) AS last_seen
+    values(Processes.user) AS user
+    FROM datamodel=Endpoint.Processes
+    WHERE Processes.parent_process_name IN ("w3wp.exe", "iisexpress.exe")
+      AND Processes.process_name IN ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "hostname.exe", "ipconfig.exe",
+          "tasklist.exe", "netstat.exe", "net.exe", "net1.exe", "route.exe", "systeminfo.exe", "nltest.exe", "quser.exe",
+          "certutil.exe", "bitsadmin.exe", "curl.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "cscript.exe",
+          "wscript.exe", "wmic.exe", "reg.exe", "sc.exe", "schtasks.exe")
+    BY Processes.dest Processes.parent_process_name Processes.parent_process Processes.process_name Processes.process
+| rename Processes.* AS *
+| search NOT `iis_w3wp_child_exclusions`
+| eval app_pool = replace(mvindex(split(parent_process, "-ap "), 1), "^\"?([^\"]+)\".*$", "\1")
+| eval severity = case(match(process, "(?i)machinekey|validationkey|decryptionkey|autogenkeys|web\.config|\s[-/]e(c|n[a-z]*)?\s+[A-Za-z0-9+/]{16,}|frombase64string|downloadstring|invoke-webrequest|iwr\s|mimikatz|sekurlsa|lsass"), "critical",
+                       in(process_name, "whoami.exe", "hostname.exe", "ipconfig.exe", "tasklist.exe", "netstat.exe", "net.exe", "net1.exe", "route.exe", "systeminfo.exe", "nltest.exe", "quser.exe")
+                         OR match(process, "(?i)\b(whoami|hostname|ipconfig|tasklist|netstat\s+-ano|net\s+user|route\s+print)\b"), "high",
+                       true(), "medium")
+| eval cve = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)",
+       signature = "Suspicious child process of IIS worker process"
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, dest, user, app_pool, parent_process_name, parent_process, process_name, process, count

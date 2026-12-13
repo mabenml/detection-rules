@@ -1,0 +1,23 @@
+let MongoPorts = dynamic([27017, 27018, 27019]);
+let BurstSources = DeviceNetworkEvents
+    | where Timestamp > ago(7d)
+    | where ActionType == "InboundConnectionAccepted" and LocalPort in (MongoPorts)
+    | summarize PerMinute = count() by RemoteIP, bin(Timestamp, 1m)
+    | summarize Total = sum(PerMinute), Peak = max(PerMinute) by RemoteIP
+    | where Total >= 100 and Peak >= 500
+    | project RemoteIP;
+union
+  (DeviceLogonEvents
+   | where Timestamp > ago(7d)
+   | where ActionType == "LogonSuccess" and RemoteIP in (BurstSources)
+   | project Timestamp, DeviceName, RemoteIP, Activity = strcat("Logon success: ", LogonType),
+             Detail = strcat(AccountDomain, "\\", AccountName)),
+  (DeviceNetworkEvents
+   | where Timestamp > ago(7d)
+   | where ActionType == "InboundConnectionAccepted" and RemoteIP in (BurstSources) and not(LocalPort in (MongoPorts))
+   | project Timestamp, DeviceName, RemoteIP, Activity = strcat("Inbound connection to port ", tostring(LocalPort)),
+             Detail = InitiatingProcessFileName)
+| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Events = count(), Activities = make_set(Activity, 20),
+            Details = make_set(Detail, 20) by RemoteIP, DeviceName
+| extend Severity = "High", CVE = "CVE-2025-14847"
+| order by LastSeen desc

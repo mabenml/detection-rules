@@ -1,0 +1,17 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_seen max(_time) AS last_seen
+    values(Processes.user) AS user
+    FROM datamodel=Endpoint.Processes
+    WHERE (Processes.parent_process_name IN ("node", "node.exe", "next-server", "bun", "bun.exe")
+           OR Processes.parent_process="*next-server*")
+      AND Processes.process_name IN ("sh", "bash", "dash", "zsh", "curl", "wget", "nc", "ncat", "python", "python3",
+          "perl", "base64", "chmod", "whoami", "id", "uname", "cmd.exe", "powershell.exe", "pwsh.exe",
+          "whoami.exe", "certutil.exe", "mshta.exe", "rundll32.exe", "bitsadmin.exe")
+    BY Processes.dest Processes.parent_process_name Processes.parent_process Processes.process_name Processes.process
+| rename Processes.* AS *
+| search NOT `react2shell_child_process_exclusions`
+| eval severity = if(match(process, "(?i)(curl|wget)[^|]*\|\s*(ba)?sh|/tmp/|/dev/shm|chmod\s+\+x|base64\s+-d|/dev/tcp/|-e(nc|ncodedcommand)?\s|downloadstring|iex\s*\(|amsiinitfailed|xmrig|meshagent"),
+                   "critical", "high")
+| eval cve = "CVE-2025-55182", signature = "Suspicious child process of Node.js / Next.js server"
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, dest, user, parent_process_name, parent_process, process_name, process, count

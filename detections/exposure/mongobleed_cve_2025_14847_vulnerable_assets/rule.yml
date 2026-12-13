@@ -1,0 +1,45 @@
+id: 8ec10906-571f-4559-87d8-6c70b482e44a
+title: "MongoBleed CVE-2025-14847: Vulnerable Asset Exposure"
+status: draft
+type: exposure
+description: >
+  Lists hosts with vulnerability scanner findings for CVE-2025-14847.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#S4"
+cves:
+  - CVE-2025-14847
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Vulnerabilities data model (accelerated)"
+  index: "datamodel=Vulnerabilities"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_detected max(_time) AS last_detected
+        values(Vulnerabilities.signature) AS signature
+        values(Vulnerabilities.severity) AS severity
+        FROM datamodel=Vulnerabilities
+        WHERE Vulnerabilities.cve="CVE-2025-14847"
+        BY Vulnerabilities.dest
+    | rename Vulnerabilities.* AS *
+    | convert ctime(first_detected) ctime(last_detected)
+    | sort - last_detected
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - exposure
+  - vulnerability-management

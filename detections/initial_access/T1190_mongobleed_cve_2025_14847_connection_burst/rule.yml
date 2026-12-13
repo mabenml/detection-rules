@@ -1,0 +1,80 @@
+id: 9e5f7316-c660-42a0-9d3a-3fc117aa75bd
+title: "MongoBleed CVE-2025-14847: Connection Burst to MongoDB"
+status: draft
+description: >
+  Detects high-velocity bursts of short-lived connections to MongoDB ports from a single source, the behavioral signature of MongoBleed (CVE-2025-14847) memory-disclosure tooling, which makes thousands of pre-auth attempts to collect leaked heap memory.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#S1"
+
+mitre:
+  tactics:
+    - initial_access
+    - credential_access
+  techniques:
+    - T1190
+    - T1212
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Network_Traffic data model (accelerated) — firewall / flow logs"
+  index: "datamodel=Network_Traffic"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count AS connections
+        sum(All_Traffic.bytes_out) AS bytes_out sum(All_Traffic.bytes_in) AS bytes_in
+        FROM datamodel=Network_Traffic.All_Traffic
+        WHERE `mongodb_ports` All_Traffic.action="allowed"
+        BY _time span=1m All_Traffic.src All_Traffic.dest All_Traffic.dest_port
+    | rename All_Traffic.* AS *
+    | search NOT `mongobleed_burst_exclusions`
+    | stats sum(connections) AS total_connections
+            max(connections) AS peak_conn_per_min
+            dc(_time) AS active_minutes
+            sum(bytes_out) AS bytes_out sum(bytes_in) AS bytes_in
+            min(_time) AS first_seen max(_time) AS last_seen
+            values(dest_port) AS dest_port
+            BY src, dest
+    | where total_connections >= 100 AND peak_conn_per_min >= 500
+    | eval src_is_public = if(cidrmatch("10.0.0.0/8", src) OR cidrmatch("172.16.0.0/12", src) OR cidrmatch("192.168.0.0/16", src)
+                              OR cidrmatch("127.0.0.0/8", src) OR cidrmatch("100.64.0.0/10", src) OR cidrmatch("169.254.0.0/16", src), "no", "yes")
+    | eval avg_bytes_out_per_conn = round(bytes_out / total_connections, 1),
+           avg_bytes_in_per_conn  = round(bytes_in / total_connections, 1)
+    | eval severity = case(peak_conn_per_min > 1000 OR src_is_public="yes", "critical",
+                           true(), "high")
+    | eval cve = "CVE-2025-14847", signature = "MongoBleed-style connection burst to MongoDB (possible pre-auth memory disclosure)"
+    | convert ctime(first_seen) ctime(last_seen)
+    | sort - peak_conn_per_min
+    | table first_seen, last_seen, severity, signature, cve, src, src_is_public, dest, dest_port, total_connections,
+            peak_conn_per_min, active_minutes, avg_bytes_out_per_conn, avg_bytes_in_per_conn
+
+tuning:
+  false_positives:
+    - "App tiers without connection pooling"
+    - "Monitoring or load-testing tools"
+  known_fp_rate: low
+  suppression_suggestions:
+    - "Add legitimate high-churn clients to `mongobleed_burst_exclusions`"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: "*/10 * * * *"
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1212/
+severity: critical
+confidence: medium
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - initial-access

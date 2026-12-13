@@ -1,0 +1,76 @@
+id: a53439b5-e297-4d6b-8be3-9468d3d20ee6
+title: "ToolShell CVE-2025-53770: Suspicious Child Process of IIS Worker Process"
+status: production
+description: >
+  Detects w3wp.exe spawning shells, recon tools and LOLBins, covering the published ToolShell chain w3wp.exe -> cmd.exe -> powershell.exe -EncodedCommand and hands-on-keyboard follow-on. Not limited to SharePoint, since w3wp spawning shells is high-signal on any IIS server.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#S3"
+
+mitre:
+  tactics:
+    - execution
+    - persistence
+  techniques:
+    - T1059.001
+    - T1059.003
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Endpoint.Processes data model (accelerated)"
+  index: "datamodel=Endpoint.Processes"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(Processes.user) AS user
+        FROM datamodel=Endpoint.Processes
+        WHERE Processes.parent_process_name="w3wp.exe"
+          AND Processes.process_name IN ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "net1.exe",
+              "nltest.exe", "systeminfo.exe", "tasklist.exe", "ipconfig.exe", "quser.exe", "certutil.exe", "bitsadmin.exe",
+              "curl.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "cscript.exe", "wscript.exe", "wmic.exe", "reg.exe",
+              "sc.exe", "schtasks.exe", "psexec.exe", "psexec64.exe", "procdump.exe", "procdump64.exe")
+        BY Processes.dest Processes.parent_process_name Processes.parent_process Processes.process_name Processes.process
+    | rename Processes.* AS *
+    | search NOT `toolshell_w3wp_child_exclusions`
+    | eval sharepoint_app_pool = if(match(parent_process, "(?i)-ap\s+\"?(sharepoint|securitytokenserviceapplicationpool)"), "yes", "unknown")
+    | eval severity = if(match(process, "(?i)JABiAGEAcwBlADYANABTAHQAcgBpAG4AZwAgAD0|\s[-/]e(c|n[a-z]*)?\s+[A-Za-z0-9+/]{16,}|frombase64string|spinstall|spupdate|splogoutlayout|queryruleaddtool|debug_dev|machinekey|validationkey|template\\\\layouts|web server extensions|webser~1|set-content|psexec|mimikatz|sekurlsa|lsass|ngrok|updatemicfosoft|-accepteula"),
+                       "critical", "high")
+    | eval cve = "CVE-2025-53770 / CVE-2025-53771", signature = "Suspicious child process of IIS worker process (possible web shell / ToolShell post-exploitation)"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, dest, user, sharepoint_app_pool, parent_process_name, parent_process, process_name, process, count
+
+tuning:
+  false_positives:
+    - "Application-specific tooling launched by IIS applications"
+    - "Administrative scripts executed through web management consoles"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Add (dest=\"X\" AND process=\"*known-good*\") to `toolshell_w3wp_child_exclusions`"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: ""
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1059/003/
+  - https://attack.mitre.org/techniques/T1505/003/
+severity: critical
+confidence: medium
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - execution

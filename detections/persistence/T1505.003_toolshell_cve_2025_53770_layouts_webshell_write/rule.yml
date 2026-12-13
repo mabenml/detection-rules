@@ -1,0 +1,72 @@
+id: a7e44999-4baa-46a4-a905-e2e1742e190f
+title: "ToolShell CVE-2025-53770: Web Shell Written to SharePoint LAYOUTS Directory"
+status: production
+description: >
+  Detects files written to the SharePoint LAYOUTS directory that match published ToolShell web shell names, are written by w3wp.exe or a shell / LOLBin, or are new server-side scripts (.aspx, .ashx, .asmx, .asax, .svc).
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#S4"
+
+mitre:
+  tactics:
+    - persistence
+  techniques:
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "Sysmon Event ID 11 (FileCreate)"
+  index: "sysmon (macro)"
+
+detection:
+  spl: |
+    `sysmon` EventCode=11 TargetFilename="*\\LAYOUTS\\*"
+    | search NOT `toolshell_layouts_file_exclusions`
+    | eval file_lc = lower(TargetFilename), image_lc = lower(Image)
+    | where match(file_lc, "\\\\(web server extensions|webser~1)\\\\1[56]\\\\template\\\\layouts\\\\")
+    | eval file_name = mvindex(split(file_lc, "\\"), -1)
+    | eval indicators = mvappend(
+          if(match(file_name, "spinstall|spupdate|splogoutlayout|sp\.ui\.titleview|queryruleaddtool|clientid|debug_dev|^info3\.aspx$|^xxx\.aspx$|^3plx\.aspx$"), "known_toolshell_filename", null()),
+          if(match(image_lc, "\\\\(w3wp|cmd|powershell|pwsh|cscript|wscript|mshta|certutil|curl|bitsadmin)\.exe$"), "written_by_web_or_shell_process", null()),
+          if(match(file_name, "\.(aspx|ashx|asmx|asax|svc)$"), "new_server_script_in_layouts", null()))
+    | where isnotnull(indicators)
+    | stats count min(_time) AS first_seen max(_time) AS last_seen
+            values(indicators) AS indicators values(TargetFilename) AS file_path values(Image) AS writing_process values(User) AS user
+            BY Computer
+    | eval severity = case(isnotnull(mvfind(indicators, "^(known_toolshell_filename|written_by_web_or_shell_process)$")), "critical",
+                           true(), "medium")
+    | eval cve = "CVE-2025-53770 / CVE-2025-53771", signature = "Web shell / script dropped in SharePoint LAYOUTS directory"
+    | rename Computer AS dest
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, dest, user, writing_process, file_path, indicators, count
+
+tuning:
+  false_positives:
+    - "SharePoint cumulative updates and language packs"
+    - "Third-party SharePoint solution deployments"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Add validated installer images to `toolshell_layouts_file_exclusions`"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: ""
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://attack.mitre.org/techniques/T1505/003/
+severity: critical
+confidence: medium
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - persistence

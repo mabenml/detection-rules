@@ -1,0 +1,11 @@
+DeviceFileEvents
+| where ActionType == "FileCreated"
+| where InitiatingProcessFileName == "w3wp.exe"
+| where FolderPath has @"\Temporary ASP.NET Files\"
+| where FileName endswith ".vb" or FileName endswith ".cmdline"
+| where not(FileName matches regex @"(?i)^App_(Web|Theme|global\.asax|Code|SubCode|Browsers|WebReferences)_[a-z0-9\-\.]+\.(vb|cmdline)$"
+)
+| where not(FolderPath has_any (@"\Temporary ASP.NET Files\root\", @"\Temporary ASP.NET Files\appxtender\") and not(FolderPath has "winsxs"))
+| extend IsSuspiciousPath = iff(FolderPath has "winsxs" or FolderPath has @"\..\..\", 1, 0)
+| where IsSuspiciousPath == 1 or not(FileName endswith ".vb")
+| project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine, FolderPath, FileName, RequestAccountName, ReportId

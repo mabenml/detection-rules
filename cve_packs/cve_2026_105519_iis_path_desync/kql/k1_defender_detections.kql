@@ -1,0 +1,23 @@
+let IisThreatFamilies = dynamic(["IISMemLeak", "IISLeak", "IISAuthBypass", "IISNemes"]);
+union
+  (DeviceEvents
+   | where Timestamp > ago(14d)
+   | where ActionType == "AntivirusDetection"
+   | extend ThreatName = tostring(parse_json(AdditionalFields).ThreatName)
+   | where ThreatName has_any (IisThreatFamilies)
+   | project Timestamp, DeviceId, DeviceName, Source = "AV", ThreatName, FileName, FolderPath,
+             InitiatingProcessFileName, InitiatingProcessCommandLine),
+  (AlertInfo
+   | where Timestamp > ago(14d)
+   | where Title has_any (IisThreatFamilies)
+   | join kind=leftouter (AlertEvidence | where Timestamp > ago(14d) | where EntityType == "Machine"
+                          | project AlertId, DeviceId, DeviceName) on AlertId
+   | project Timestamp, DeviceId, DeviceName, Source = "Alert", ThreatName = Title)
+| extend ThreatFamily = extract(@"(IISMemLeak|IISLeak|IISAuthBypass|IISNemes)", 1, ThreatName)
+| extend CVE = case(ThreatFamily in ("IISMemLeak", "IISLeak"), "CVE-2026-105519",
+                    ThreatFamily == "IISNemes", "CVE-2026-142748",
+                    "CVE-2026-105519 / CVE-2026-142748")
+| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Detections = count(),
+            Threats = make_set(ThreatName, 20), Families = make_set(ThreatFamily), CVEs = make_set(CVE)
+            by DeviceId, DeviceName
+| order by LastSeen desc

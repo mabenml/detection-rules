@@ -1,0 +1,18 @@
+let MongoPorts = dynamic([27017, 27018, 27019]);
+let MinTotalConnections = 100;   // Varonis / GOTT Labs
+let MinPeakPerMinute = 500;      // Varonis (GOTT Labs uses 1000)
+DeviceNetworkEvents
+| where Timestamp > ago(1h)
+| where ActionType == "InboundConnectionAccepted"
+| where LocalPort in (MongoPorts)
+| summarize PerMinute = count(), Process = take_any(InitiatingProcessFileName)
+            by DeviceId, DeviceName, RemoteIP, RemoteIPType, LocalPort, bin(Timestamp, 1m)
+| summarize TotalConnections = sum(PerMinute), PeakPerMinute = max(PerMinute), ActiveMinutes = count(),
+            FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Ports = make_set(LocalPort), Process = take_any(Process)
+            by DeviceId, DeviceName, RemoteIP, RemoteIPType
+| where TotalConnections >= MinTotalConnections and PeakPerMinute >= MinPeakPerMinute
+| extend Severity = iff(PeakPerMinute > 1000 or RemoteIPType == "Public", "Critical", "High")
+| extend CVE = "CVE-2025-14847", Signature = "MongoBleed-style connection burst to MongoDB"
+| project FirstSeen, LastSeen, DeviceId, DeviceName, Severity, CVE, Signature, RemoteIP, RemoteIPType, Ports, Process,
+          TotalConnections, PeakPerMinute, ActiveMinutes
+| order by PeakPerMinute desc

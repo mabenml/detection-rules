@@ -1,0 +1,49 @@
+id: 89c1c112-5c67-427e-b688-d6d17c3d89a1
+title: "ToolShell CVE-2025-53770: Vulnerable Asset Exposure"
+status: production
+type: exposure
+description: >
+  Lists hosts with scanner findings for CVE-2025-53770, CVE-2025-53771, CVE-2025-49704 or CVE-2025-49706.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#S6"
+cves:
+  - CVE-2025-53770
+  - CVE-2025-53771
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Vulnerabilities data model (accelerated)"
+  index: "datamodel=Vulnerabilities"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_detected max(_time) AS last_detected
+        values(Vulnerabilities.signature) AS signature
+        values(Vulnerabilities.severity) AS severity
+        values(Vulnerabilities.cve) AS cve
+        FROM datamodel=Vulnerabilities
+        WHERE Vulnerabilities.cve IN ("CVE-2025-53770", "CVE-2025-53771", "CVE-2025-49704", "CVE-2025-49706")
+        BY Vulnerabilities.dest
+    | rename Vulnerabilities.* AS *
+    | convert ctime(first_detected) ctime(last_detected)
+    | sort - last_detected
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - exposure
+  - vulnerability-management

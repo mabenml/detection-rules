@@ -1,0 +1,56 @@
+id: 0942fd42-a7b5-4ac6-86d4-0f6453986b54
+title: "ToolShell CVE-2025-53770: Defender Detections (Defender)"
+type: threat_hunt
+status: production
+description: >
+  Summarizes Defender alerts for the Microsoft-published ToolShell detection names per device: Exploit:Script/SuspSignoutReq.A, Exploit:Script/SuspSignoutReqBody.A, Trojan:Win32/HijackSharePointServer.A and Trojan:PowerShell/MachineKeyFinder.DA!amsi.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_53770_toolshell#K1"
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "AlertInfo"
+    - "AlertEvidence"
+
+lookback: "Last 7 days"
+
+hunt:
+  kql: |
+    AlertInfo
+    | where Timestamp > ago(7d)
+    | where Title has_any ("SuspSignoutReq", "SuspSignoutReqBody", "HijackSharePointServer", "MachineKeyFinder")
+    | join kind=leftouter (
+        AlertEvidence
+        | where Timestamp > ago(7d)
+        | where EntityType == "Machine"
+        | project AlertId, DeviceId, DeviceName
+      ) on AlertId
+    | summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp), AlertCount = dcount(AlertId),
+                Titles = make_set(Title, 20), Severities = make_set(Severity, 5)
+                by DeviceId, DeviceName
+    | extend CVE = "CVE-2025-53770 / CVE-2025-53771"
+    | order by LastSeen desc
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://attack.mitre.org/techniques/T1190/
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - threat-hunt
+  - defender-for-endpoint

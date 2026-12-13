@@ -8,6 +8,8 @@
 | **Platform** | Microsoft Defender for Endpoint — Advanced Hunting |
 | **Tables** | `DeviceProcessEvents`, `DeviceFileEvents`, `DeviceNetworkEvents` |
 
+> **Source pack:** This query is also `K2` in [cve_2026_142748_nemesiis](../../cve_packs/cve_2026_142748_nemesiis/). Keep both copies in sync.
+
 > **Companion detections:** This hunt is designed for follow-up investigation after either automated alert fires — [T1190_nemesiis_asp_tmpfile_write](../../detections/initial_access/T1190_nemesiis_asp_tmpfile_write/) (MDE) or [T1190_nemesiis_route_probe](../../detections/initial_access/T1190_nemesiis_route_probe/) (Splunk WAF).
 
 ## When to use this

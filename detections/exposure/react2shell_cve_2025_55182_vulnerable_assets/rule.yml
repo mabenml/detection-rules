@@ -1,0 +1,48 @@
+id: 28df6c24-8a44-45cf-b2f5-750d5d647543
+title: "React2Shell CVE-2025-55182: Vulnerable Asset Exposure"
+status: production
+type: exposure
+description: >
+  Lists hosts with scanner findings for CVE-2025-55182 or the Next.js duplicate CVE-2025-66478.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_55182_react2shell#S3"
+cves:
+  - CVE-2025-55182
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Vulnerabilities data model (accelerated)"
+  index: "datamodel=Vulnerabilities"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_detected max(_time) AS last_detected
+        values(Vulnerabilities.signature) AS signature
+        values(Vulnerabilities.severity) AS severity
+        FROM datamodel=Vulnerabilities
+        WHERE Vulnerabilities.cve IN ("CVE-2025-55182", "CVE-2025-66478")
+        BY Vulnerabilities.dest
+    | rename Vulnerabilities.* AS *
+    | convert ctime(first_detected) ctime(last_detected)
+    | sort - last_detected
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components
+  - https://vercel.com/changelog/cve-2025-55182
+  - https://www.tenable.com/blog/react2shell-cve-2025-55182-react-server-components-rce
+tags:
+  - react
+  - nextjs
+  - nodejs
+  - react2shell
+  - cve-2025-55182
+  - exposure
+  - vulnerability-management

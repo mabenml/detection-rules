@@ -1,0 +1,53 @@
+id: 4a5aaa85-2fc1-4336-9749-96bfd9217670
+title: "IIS CVE-2026-105519: IIS Worker Process Crashes (Defender)"
+type: threat_hunt
+status: production
+description: >
+  Microsoft's published w3wp.exe crash / fault hunt, bucketed hourly per device with internet-facing status, to surface the out-of-bounds read variant.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#K2"
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "DeviceEvents"
+    - "DeviceInfo"
+
+lookback: "Last 14 days"
+
+hunt:
+  kql: |
+    DeviceEvents
+    | where Timestamp > ago(14d)
+    | where InitiatingProcessFileName =~ "w3wp.exe" or FileName =~ "w3wp.exe"
+            or AdditionalFields has_any ("w3wp.exe", "Application Error", "5011")
+    | where ActionType has_any ("Crash", "Fault", "Error") or AdditionalFields has_any ("Application Error", "5011")
+    | summarize FaultCount = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+                ActionTypes = make_set(ActionType), Samples = make_set(AdditionalFields, 5)
+                by DeviceId, DeviceName, bin(Timestamp, 1h)
+    | join kind=leftouter (
+        DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing) by DeviceId | project DeviceId, IsInternetFacing
+      ) on DeviceId
+    | extend CVE = "CVE-2026-105519"
+    | order by FaultCount desc
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1190/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - threat-hunt
+  - defender-for-endpoint

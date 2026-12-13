@@ -13,6 +13,7 @@ description: >
 author: Michael Maben
 created: 2026-12-11
 modified: 2026-12-11
+source_pack: "cve_packs/cve_2026_142748_nemesiis#K2"
 
 mitre:
   tactics:

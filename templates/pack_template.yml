@@ -1,0 +1,47 @@
+id: 00000000-0000-0000-0000-000000000000   # Replace with a generated UUID
+title: ""                                   # e.g. "ProductName CVE-YYYY-NNNNN: Detection Pack"
+type: cve_pack
+status: draft                               # draft | test | production
+cves:
+  - ""                                      # e.g. CVE-2025-53770
+description: >
+  One to three sentences. What is the vulnerability, and what do the queries in this pack cover?
+
+author: Michael Maben
+created: YYYY-MM-DD
+modified: YYYY-MM-DD
+
+platforms:
+  - splunk                                  # splunk | microsoft_defender_xdr | microsoft_sentinel
+
+prerequisites:
+  macros:
+    - name: ""                              # Splunk macro name, without backticks
+      definition: ""                        # example definition
+      notes: ""
+  lookups: []
+  data_models: []                           # e.g. Network_Traffic, Endpoint.Processes
+  tables: []                                # Defender / Sentinel tables
+
+# One entry per query file. Query files hold ONLY the query text, so they can be pasted
+# directly into Splunk or Advanced Hunting.
+queries:
+  - id: S1                                  # S<n> = Splunk, K<n> = KQL, A<n> = appendix / not yet deployable
+    title: ""
+    file: splunk/s1_short_name.spl
+    platform: splunk
+    type: detection                         # detection | hunt | exposure
+    deployable: true                        # false = prerequisites not yet met
+    mitre:
+      tactics: []
+      techniques: []
+    severity: ""                            # fixed value, or "dynamic (medium-critical)"
+    schedule: ""                            # cron expression (Splunk) or frequency (Defender custom detection)
+    time_range: ""                          # e.g. earliest=-20m latest=now
+    throttle: ""                            # e.g. "src, dest for 24h"
+    known_fp_rate: ""                       # low | medium | high
+
+references:
+  - ""
+tags:
+  - ""

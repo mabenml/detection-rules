@@ -1,0 +1,75 @@
+id: 6a232904-af29-4c23-8908-670f82515737
+title: "React2Shell CVE-2025-55182: Suspicious Child Process of Node.js / Next.js"
+status: production
+description: >
+  Detects shells, download tools, recon binaries and Windows LOLBins spawned by node, next-server or bun, the post-exploitation pattern of React2Shell (CVE-2025-55182). Raised to critical for download-and-execute, /tmp or /dev/shm staging, reverse shells, base64 decoding, encoded PowerShell, AMSI bypass strings and known miner / RMM names.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_55182_react2shell#S2"
+
+mitre:
+  tactics:
+    - execution
+  techniques:
+    - T1059.004
+    - T1059.001
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Endpoint.Processes data model (accelerated)"
+  index: "datamodel=Endpoint.Processes"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(Processes.user) AS user
+        FROM datamodel=Endpoint.Processes
+        WHERE (Processes.parent_process_name IN ("node", "node.exe", "next-server", "bun", "bun.exe")
+               OR Processes.parent_process="*next-server*")
+          AND Processes.process_name IN ("sh", "bash", "dash", "zsh", "curl", "wget", "nc", "ncat", "python", "python3",
+              "perl", "base64", "chmod", "whoami", "id", "uname", "cmd.exe", "powershell.exe", "pwsh.exe",
+              "whoami.exe", "certutil.exe", "mshta.exe", "rundll32.exe", "bitsadmin.exe")
+        BY Processes.dest Processes.parent_process_name Processes.parent_process Processes.process_name Processes.process
+    | rename Processes.* AS *
+    | search NOT `react2shell_child_process_exclusions`
+    | eval severity = if(match(process, "(?i)(curl|wget)[^|]*\|\s*(ba)?sh|/tmp/|/dev/shm|chmod\s+\+x|base64\s+-d|/dev/tcp/|-e(nc|ncodedcommand)?\s|downloadstring|iex\s*\(|amsiinitfailed|xmrig|meshagent"),
+                       "critical", "high")
+    | eval cve = "CVE-2025-55182", signature = "Suspicious child process of Node.js / Next.js server"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, dest, user, parent_process_name, parent_process, process_name, process, count
+
+tuning:
+  false_positives:
+    - "Build and CI hosts running npm / yarn / pnpm scripts"
+    - "Applications that intentionally shell out (e.g. git, image tools)"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Add known-good hosts or processes to `react2shell_child_process_exclusions`"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: ""
+
+references:
+  - https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components
+  - https://vercel.com/changelog/cve-2025-55182
+  - https://www.tenable.com/blog/react2shell-cve-2025-55182-react-server-components-rce
+  - https://attack.mitre.org/techniques/T1059/004/
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://attack.mitre.org/techniques/T1190/
+severity: critical
+confidence: medium
+tags:
+  - react
+  - nextjs
+  - nodejs
+  - react2shell
+  - cve-2025-55182
+  - execution

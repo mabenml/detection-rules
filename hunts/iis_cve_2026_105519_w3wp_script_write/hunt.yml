@@ -1,0 +1,49 @@
+id: 222bfcb8-2094-475b-88fb-3f4b911c666e
+title: "IIS CVE-2026-105519: w3wp.exe Writing Server-Side Script or Config Files"
+type: threat_hunt
+status: production
+description: >
+  Post-exploitation web shell drop: w3wp.exe writing .aspx / .ashx / .asmx / .asp / .cshtml / .config files outside Temporary ASP.NET Files (cyber-defence.io's published rule). CVE-2026-105519 itself leaves nothing on disk, but follow-on RCE commonly lands a web shell.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#S5"
+
+mitre:
+  tactics:
+    - persistence
+  techniques:
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "Sysmon Event ID 11 (FileCreate)"
+
+lookback: "Last 7 days or the suspected compromise window"
+
+hunt:
+  spl: |
+    `sysmon` EventCode=11 Image="*\\w3wp.exe"
+    | eval file_lc = lower(TargetFilename)
+    | where match(file_lc, "\.(aspx|ashx|asmx|asp|cshtml|config)$") AND NOT match(file_lc, "\\\\temporary asp\.net files\\\\")
+    | eval file_name = mvindex(split(file_lc, "\\"), -1)
+    | stats count min(_time) AS first_seen max(_time) AS last_seen values(TargetFilename) AS file_path values(User) AS user
+            BY Computer, Image
+    | eval severity = "high", cve = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)",
+           signature = "IIS worker process wrote server-side script or config file"
+    | rename Computer AS dest, Image AS writing_process
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, dest, user, writing_process, file_path, count
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1505/003/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - threat-hunt

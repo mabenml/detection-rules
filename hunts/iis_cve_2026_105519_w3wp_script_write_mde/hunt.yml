@@ -1,0 +1,50 @@
+id: 6801ebdf-fb69-48c6-abc8-79b783a85531
+title: "IIS CVE-2026-105519: w3wp.exe Writing Server-Side Script or Config Files (Defender)"
+type: threat_hunt
+status: production
+description: >
+  KQL version of the w3wp.exe script / config write hunt.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#K4"
+
+mitre:
+  tactics:
+    - persistence
+  techniques:
+    - T1505.003
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "DeviceFileEvents"
+
+lookback: "Last 7 days"
+
+hunt:
+  kql: |
+    DeviceFileEvents
+    | where Timestamp > ago(7d)
+    | where InitiatingProcessFileName =~ "w3wp.exe"
+    | where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+    | where FileName matches regex @"(?i)\.(aspx|ashx|asmx|asp|cshtml|config)$"
+    | where FolderPath !contains @"\Temporary ASP.NET Files\"
+    | extend AppPool = extract(@"(?i)-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+    | extend Severity = "High", CVE = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)"
+    | project Timestamp, DeviceId, DeviceName, Severity, CVE, AppPool, ActionType, FolderPath, FileName, SHA256,
+              InitiatingProcessAccountName, ReportId
+    | order by Timestamp desc
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1505/003/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - threat-hunt
+  - defender-for-endpoint

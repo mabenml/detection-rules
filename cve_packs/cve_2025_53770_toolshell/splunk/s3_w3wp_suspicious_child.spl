@@ -1,0 +1,18 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_seen max(_time) AS last_seen
+    values(Processes.user) AS user
+    FROM datamodel=Endpoint.Processes
+    WHERE Processes.parent_process_name="w3wp.exe"
+      AND Processes.process_name IN ("cmd.exe", "powershell.exe", "pwsh.exe", "whoami.exe", "net.exe", "net1.exe",
+          "nltest.exe", "systeminfo.exe", "tasklist.exe", "ipconfig.exe", "quser.exe", "certutil.exe", "bitsadmin.exe",
+          "curl.exe", "mshta.exe", "rundll32.exe", "regsvr32.exe", "cscript.exe", "wscript.exe", "wmic.exe", "reg.exe",
+          "sc.exe", "schtasks.exe", "psexec.exe", "psexec64.exe", "procdump.exe", "procdump64.exe")
+    BY Processes.dest Processes.parent_process_name Processes.parent_process Processes.process_name Processes.process
+| rename Processes.* AS *
+| search NOT `toolshell_w3wp_child_exclusions`
+| eval sharepoint_app_pool = if(match(parent_process, "(?i)-ap\s+\"?(sharepoint|securitytokenserviceapplicationpool)"), "yes", "unknown")
+| eval severity = if(match(process, "(?i)JABiAGEAcwBlADYANABTAHQAcgBpAG4AZwAgAD0|\s[-/]e(c|n[a-z]*)?\s+[A-Za-z0-9+/]{16,}|frombase64string|spinstall|spupdate|splogoutlayout|queryruleaddtool|debug_dev|machinekey|validationkey|template\\\\layouts|web server extensions|webser~1|set-content|psexec|mimikatz|sekurlsa|lsass|ngrok|updatemicfosoft|-accepteula"),
+                   "critical", "high")
+| eval cve = "CVE-2025-53770 / CVE-2025-53771", signature = "Suspicious child process of IIS worker process (possible web shell / ToolShell post-exploitation)"
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, dest, user, sharepoint_app_pool, parent_process_name, parent_process, process_name, process, count

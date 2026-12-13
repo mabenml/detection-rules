@@ -1,0 +1,11 @@
+`sysmon` EventCode=11 Image="*\\w3wp.exe"
+| eval file_lc = lower(TargetFilename)
+| where match(file_lc, "\.(aspx|ashx|asmx|asp|cshtml|config)$") AND NOT match(file_lc, "\\\\temporary asp\.net files\\\\")
+| eval file_name = mvindex(split(file_lc, "\\"), -1)
+| stats count min(_time) AS first_seen max(_time) AS last_seen values(TargetFilename) AS file_path values(User) AS user
+        BY Computer, Image
+| eval severity = "high", cve = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)",
+       signature = "IIS worker process wrote server-side script or config file"
+| rename Computer AS dest, Image AS writing_process
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, dest, user, writing_process, file_path, count

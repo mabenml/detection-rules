@@ -1,0 +1,60 @@
+id: 287dc950-059b-43b6-9bf6-f6724c6f7ede
+title: "MongoBleed CVE-2025-14847: Exposed MongoDB Listeners (Defender)"
+status: draft
+type: exposure
+description: >
+  MongoDB hosts that listen on all interfaces, are flagged internet-facing by Defender, or accepted connections from public IPs in the last 7 days.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#K2"
+cves:
+  - CVE-2025-14847
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "DeviceNetworkEvents"
+    - "DeviceInfo"
+  index: "DeviceNetworkEvents"
+
+detection:
+  kql: |
+    let MongoPorts = dynamic([27017, 27018, 27019]);
+    let Listeners = DeviceNetworkEvents
+        | where Timestamp > ago(7d)
+        | where ActionType == "ListeningConnectionCreated" and LocalPort in (MongoPorts)
+        | summarize ListenAddresses = make_set(LocalIP), ListeningProcess = take_any(InitiatingProcessFileName) by DeviceId, DeviceName;
+    let PublicInbound = DeviceNetworkEvents
+        | where Timestamp > ago(7d)
+        | where ActionType == "InboundConnectionAccepted" and LocalPort in (MongoPorts) and RemoteIPType == "Public"
+        | summarize PublicSources = dcount(RemoteIP), SamplePublicSources = make_set(RemoteIP, 10) by DeviceId;
+    Listeners
+    | join kind=leftouter PublicInbound on DeviceId
+    | join kind=leftouter (DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing, PublicIP) by DeviceId
+                           | project DeviceId, IsInternetFacing, PublicIP) on DeviceId
+    | extend BindsAllInterfaces = set_has_element(ListenAddresses, "0.0.0.0") or set_has_element(ListenAddresses, "::")
+    | extend PublicSources = coalesce(PublicSources, 0)
+    | extend Exposure = case(PublicSources > 0, "Accepting internet connections",
+                             IsInternetFacing == true, "Internet-facing per Defender",
+                             BindsAllInterfaces, "Listening on all interfaces",
+                             "Internal only")
+    | extend CVE = "CVE-2025-14847"
+    | project DeviceName, Exposure, IsInternetFacing, PublicIP, BindsAllInterfaces, ListenAddresses, ListeningProcess,
+              PublicSources, SamplePublicSources, CVE
+    | order by PublicSources desc, IsInternetFacing desc
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - exposure
+  - vulnerability-management
+  - defender-for-endpoint

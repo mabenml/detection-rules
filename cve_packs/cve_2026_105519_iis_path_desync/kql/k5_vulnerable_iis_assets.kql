@@ -1,0 +1,16 @@
+let IisHosts = DeviceProcessEvents
+    | where Timestamp > ago(30d)
+    | where FileName =~ "w3wp.exe"
+    | summarize LastW3wp = max(Timestamp) by DeviceId;
+DeviceTvmSoftwareVulnerabilities
+| where CveId in ("CVE-2026-105519", "CVE-2026-142748")
+| summarize CVEs = make_set(CveId), RecommendedUpdates = make_set(RecommendedSecurityUpdate)
+            by DeviceId, DeviceName, OSPlatform, OSVersion
+| join kind=leftouter IisHosts on DeviceId
+| join kind=leftouter (
+    DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing, PublicIP) by DeviceId
+               | project DeviceId, IsInternetFacing, PublicIP
+  ) on DeviceId
+| extend RunsIis = isnotnull(LastW3wp)
+| project DeviceName, OSPlatform, OSVersion, RunsIis, LastW3wp, IsInternetFacing, PublicIP, CVEs, RecommendedUpdates
+| order by RunsIis desc, IsInternetFacing desc, DeviceName asc

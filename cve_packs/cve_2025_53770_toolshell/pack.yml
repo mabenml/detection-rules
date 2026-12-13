@@ -1,0 +1,248 @@
+id: 56b6ed4c-f848-4d9c-85b5-a49b277ebc55
+title: "SharePoint ToolShell CVE-2025-53770 / CVE-2025-53771: Detection Pack"
+type: cve_pack
+status: production
+cves:
+  - CVE-2025-53770
+  - CVE-2025-53771
+  - CVE-2025-49704
+  - CVE-2025-49706
+description: >
+  Splunk and Defender XDR queries covering the full ToolShell kill chain against
+  on-premises SharePoint Server: the ToolPane.aspx authentication bypass and
+  deserialization RCE in IIS logs, w3wp.exe spawning encoded PowerShell, web shells
+  written to the LAYOUTS directory, Microsoft-published file hash IOCs, and
+  vulnerable asset exposure.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+platforms:
+  - splunk
+  - microsoft_defender_xdr
+
+prerequisites:
+  macros:
+    - name: sharepoint_iis_logs
+      definition: "index=<iis_index> sourcetype=ms:iis:auto"
+      notes: "Splunk_TA_microsoft-iis; scope to SharePoint WFEs. Requires cs(Referer) and cs(User-Agent) in IIS W3C logging (Referer is OFF by default)."
+    - name: sysmon
+      definition: 'index=<sysmon_index> source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"'
+      notes: "Splunk Add-on for Sysmon. S5 requires SHA256 in the Sysmon HashAlgorithms config."
+    - name: toolshell_w3wp_child_exclusions
+      definition: 'dest="__none__"'
+      notes: 'Tuning macro, e.g. (dest="X" AND process="*known-good*").'
+    - name: toolshell_layouts_file_exclusions
+      definition: 'Image="__none__"'
+      notes: "Tuning macro for SharePoint patching/installer writes to LAYOUTS."
+  lookups: []
+  data_models:
+    - Endpoint.Processes
+    - Vulnerabilities
+  tables:
+    - AlertInfo
+    - AlertEvidence
+    - DeviceProcessEvents
+    - DeviceFileEvents
+    - DeviceImageLoadEvents
+    - DeviceTvmSoftwareVulnerabilities
+    - DeviceInfo
+
+queries:
+  - id: S1
+    title: "ToolShell exploit attempts in IIS logs"
+    file: splunk/s1_iis_exploit_attempt.spl
+    standalone: detections/initial_access/T1190_toolshell_cve_2025_53770_iis_exploit_attempt/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: "dynamic (medium-critical)"
+    schedule: "*/15 * * * *"
+    time_range: "earliest=-20m latest=now"
+    throttle: "src, dest for 24h"
+    known_fp_rate: low
+
+  - id: S2
+    title: "All SharePoint /_layouts/ activity from sources that sent the exploit request"
+    file: splunk/s2_exploit_source_layouts_activity.spl
+    standalone: hunts/toolshell_cve_2025_53770_exploit_source_activity/
+    platform: splunk
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access, persistence]
+      techniques: [T1190, T1505.003]
+    severity: ""
+    schedule: ""
+    time_range: "earliest=-30d latest=now"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: S3
+    title: "Suspicious child processes of the IIS worker process (w3wp.exe)"
+    file: splunk/s3_w3wp_suspicious_child.spl
+    standalone: detections/execution/T1059.001_toolshell_cve_2025_53770_w3wp_child_process/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [execution, persistence]
+      techniques: [T1059.001, T1059.003, T1505.003]
+    severity: "dynamic (high-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "dest, process"
+    known_fp_rate: medium
+
+  - id: S4
+    title: "Web shell / script written to SharePoint LAYOUTS directory"
+    file: splunk/s4_layouts_webshell_write.spl
+    standalone: detections/persistence/T1505.003_toolshell_cve_2025_53770_layouts_webshell_write/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003]
+    severity: "dynamic (medium-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "dest"
+    known_fp_rate: medium
+
+  - id: S5
+    title: "ToolShell file hash IOC retro-hunt"
+    file: splunk/s5_hash_ioc_retrohunt.spl
+    standalone: hunts/toolshell_cve_2025_53770_hash_iocs/
+    platform: splunk
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003, T1505.004]
+    severity: critical
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: S6
+    title: "Vulnerable asset exposure"
+    file: splunk/s6_vulnerable_assets.spl
+    standalone: detections/exposure/toolshell_cve_2025_53770_vulnerable_assets/
+    platform: splunk
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K1
+    title: "Defender detections for ToolShell exploitation"
+    file: kql/k1_defender_alerts.kql
+    standalone: hunts/toolshell_cve_2025_53770_defender_alerts_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: ""
+    schedule: ""
+    time_range: "ago(7d)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K2
+    title: "w3wp.exe spawning shells, with in-line decode of -EncodedCommand"
+    file: kql/k2_w3wp_shell_encoded_decode.kql
+    standalone: detections/execution/T1059.001_toolshell_cve_2025_53770_w3wp_child_process_mde/
+    platform: microsoft_defender_xdr
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [execution, persistence]
+      techniques: [T1059.001, T1059.003, T1505.003]
+    severity: "dynamic (medium-critical)"
+    schedule: "Every 24 hours"
+    time_range: "ago(1d)"
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: K3
+    title: "Web shell / script written to SharePoint LAYOUTS directory"
+    file: kql/k3_layouts_webshell_write.kql
+    standalone: detections/persistence/T1505.003_toolshell_cve_2025_53770_layouts_webshell_write_mde/
+    platform: microsoft_defender_xdr
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003]
+    severity: "dynamic (medium-critical)"
+    schedule: "Every 24 hours"
+    time_range: "ago(1d)"
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: K4
+    title: "ToolShell / Storm-2603 file hash IOC retro-hunt"
+    file: kql/k4_hash_ioc_retrohunt.kql
+    standalone: hunts/toolshell_cve_2025_53770_hash_iocs_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003, T1505.004]
+    severity: critical
+    schedule: ""
+    time_range: "ago(30d)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K5
+    title: "Vulnerable asset exposure"
+    file: kql/k5_vulnerable_assets.kql
+    standalone: detections/exposure/toolshell_cve_2025_53770_vulnerable_assets_mde/
+    platform: microsoft_defender_xdr
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+references:
+  - https://www.microsoft.com/en-us/security/blog/2025/07/22/disrupting-active-exploitation-of-on-premises-sharepoint-vulnerabilities/
+  - https://labs.eye.security/sharepoint-under-siege/
+  - https://securelist.com/toolshell-explained/117045/
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53770
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2025-53771
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1505/003/
+tags:
+  - sharepoint
+  - toolshell
+  - cve-2025-53770
+  - cve-2025-53771
+  - iis
+  - webshell
+  - machinekey
+  - storm-2603
+  - initial-access
+  - persistence
+  - defender-for-endpoint

@@ -1,0 +1,83 @@
+id: 66e304ce-ca81-4124-826f-3ed9e9ae18a3
+title: "IIS CVE-2026-105519: Path/Query Desynchronization Attempt in WAF / Proxy Logs"
+status: production
+description: >
+  Same marker logic as the IIS-log detection, run against upstream WAF / proxy logs that preserve the raw, still-encoded URL, since IIS may log the decoded path and hide the encoded markers.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#S2"
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "WAF / reverse proxy / ADC logs with the raw (still-encoded) URL"
+  index: "web_request_index (macro)"
+
+detection:
+  spl: |
+    `web_request_index`
+    | eval uri_raw    = lower(coalesce(url, uri_path . if(isnull(uri_query) OR uri_query=="", "", "?" . uri_query))),
+           uri_dec    = lower(urldecode(uri_raw)),
+           method     = upper(http_method)
+    | where match(uri_dec, "\(x\(|/\.\.\?|\\\\\.\.") OR match(uri_raw, "%2e%2e|%5c%2e%2e")
+    | search NOT `iis_path_desync_exclusions`
+    | eval indicators = mvappend(
+          if(match(uri_dec, "\(x\("), "cookieless_x_segment", null()),
+          if(match(uri_dec, "/\.\.\?"), "traversal_at_query_boundary", null()),
+          if(match(uri_dec, "\\\\\.\."), "backslash_traversal", null()),
+          if(match(uri_raw, "%2e%2e|%5c%2e%2e"), "encoded_traversal", null()),
+          if(match(uri_dec, "webresource\.axd"), "webresource_axd_desync", null()),
+          if(match(uri_dec, "\(x\(") AND method="POST", "post_with_cookieless_segment_nemesiis_shape", null()))
+    | stats count
+            min(_time) AS first_seen max(_time) AS last_seen
+            values(indicators) AS indicators
+            values(method) AS method
+            values(uri_raw) AS url
+            values(status) AS status
+            values(action) AS waf_action
+            values(http_user_agent) AS user_agent
+            BY src, dest
+    | eval indicator_count = mvcount(indicators)
+    | eval severity = case(isnotnull(mvfind(indicators, "^webresource_axd_desync$")), "critical",
+                           isnotnull(mvfind(indicators, "^cookieless_x_segment$")) AND isnotnull(mvfind(indicators, "^(traversal_at_query_boundary|backslash_traversal|encoded_traversal)$")), "critical",
+                           isnotnull(mvfind(indicators, "^(cookieless_x_segment|traversal_at_query_boundary|backslash_traversal)$")), "high",
+                           true(), "medium")
+    | eval cve = if(isnotnull(mvfind(indicators, "nemesiis_shape")), "CVE-2026-105519 and/or CVE-2026-142748 (NemesIIS)", "CVE-2026-105519"),
+           signature = "IIS path/query desynchronization access-bypass attempt (WAF/proxy)"
+    | convert ctime(first_seen) ctime(last_seen)
+    | sort - indicator_count
+    | table first_seen, last_seen, severity, signature, cve, src, dest, method, url, status, waf_action, indicators, user_agent, count
+
+tuning:
+  false_positives:
+    - "Generic traversal scanners (medium)"
+    - "Applications using cookieless session or forms URLs"
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Add known application patterns to `iis_path_desync_exclusions`"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: ""
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1190/
+severity: critical
+confidence: medium
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - initial-access

@@ -1,0 +1,14 @@
+AlertInfo
+| where Timestamp > ago(7d)
+| where Title has_any ("SuspSignoutReq", "SuspSignoutReqBody", "HijackSharePointServer", "MachineKeyFinder")
+| join kind=leftouter (
+    AlertEvidence
+    | where Timestamp > ago(7d)
+    | where EntityType == "Machine"
+    | project AlertId, DeviceId, DeviceName
+  ) on AlertId
+| summarize FirstSeen = min(Timestamp), LastSeen = max(Timestamp), AlertCount = dcount(AlertId),
+            Titles = make_set(Title, 20), Severities = make_set(Severity, 5)
+            by DeviceId, DeviceName
+| extend CVE = "CVE-2025-53770 / CVE-2025-53771"
+| order by LastSeen desc

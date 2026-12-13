@@ -1,0 +1,18 @@
+let ToolShellFileRegex = @"(?i)(spinstall|spupdate|splogoutlayout|sp\.ui\.titleview|queryruleaddtool|clientid|debug_dev|^info3\.aspx$|^xxx\.aspx$|^3plx\.aspx$)";
+DeviceFileEvents
+| where Timestamp > ago(1d)
+| where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+| where FolderPath matches regex @"(?i)\\(web server extensions|webser~1)\\1[56]\\template\\layouts\\"
+| extend KnownName   = FileName matches regex ToolShellFileRegex
+| extend ShellWriter = InitiatingProcessFileName in~ ("w3wp.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "cscript.exe",
+                                                       "wscript.exe", "mshta.exe", "certutil.exe", "curl.exe", "bitsadmin.exe")
+| extend ServerScript = FileName matches regex @"(?i)\.(aspx|ashx|asmx|asax|svc)$"
+| where KnownName or ShellWriter or ServerScript
+// Tuning: exclude SharePoint patch/installer writers observed in your CU windows, e.g.
+// | where not(InitiatingProcessFileName in~ ("<validated installer process names>"))
+| extend Severity = iff(KnownName or ShellWriter, "Critical", "Medium")
+| extend CVE = "CVE-2025-53770 / CVE-2025-53771"
+| project Timestamp, DeviceId, DeviceName, Severity, CVE, ActionType, FolderPath, FileName, SHA256,
+          InitiatingProcessFileName, InitiatingProcessCommandLine, InitiatingProcessParentFileName,
+          InitiatingProcessAccountName, KnownName, ShellWriter, ReportId
+| order by Timestamp desc

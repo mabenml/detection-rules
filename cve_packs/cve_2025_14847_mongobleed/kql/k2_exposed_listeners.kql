@@ -1,0 +1,23 @@
+let MongoPorts = dynamic([27017, 27018, 27019]);
+let Listeners = DeviceNetworkEvents
+    | where Timestamp > ago(7d)
+    | where ActionType == "ListeningConnectionCreated" and LocalPort in (MongoPorts)
+    | summarize ListenAddresses = make_set(LocalIP), ListeningProcess = take_any(InitiatingProcessFileName) by DeviceId, DeviceName;
+let PublicInbound = DeviceNetworkEvents
+    | where Timestamp > ago(7d)
+    | where ActionType == "InboundConnectionAccepted" and LocalPort in (MongoPorts) and RemoteIPType == "Public"
+    | summarize PublicSources = dcount(RemoteIP), SamplePublicSources = make_set(RemoteIP, 10) by DeviceId;
+Listeners
+| join kind=leftouter PublicInbound on DeviceId
+| join kind=leftouter (DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing, PublicIP) by DeviceId
+                       | project DeviceId, IsInternetFacing, PublicIP) on DeviceId
+| extend BindsAllInterfaces = set_has_element(ListenAddresses, "0.0.0.0") or set_has_element(ListenAddresses, "::")
+| extend PublicSources = coalesce(PublicSources, 0)
+| extend Exposure = case(PublicSources > 0, "Accepting internet connections",
+                         IsInternetFacing == true, "Internet-facing per Defender",
+                         BindsAllInterfaces, "Listening on all interfaces",
+                         "Internal only")
+| extend CVE = "CVE-2025-14847"
+| project DeviceName, Exposure, IsInternetFacing, PublicIP, BindsAllInterfaces, ListenAddresses, ListeningProcess,
+          PublicSources, SamplePublicSources, CVE
+| order by PublicSources desc, IsInternetFacing desc

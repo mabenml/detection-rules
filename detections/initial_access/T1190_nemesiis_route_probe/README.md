@@ -11,6 +11,8 @@
 | **SIEM** | Splunk |
 | **Data Sources** | WAF / reverse proxy logs (`waf_events` macro) |
 
+> **Source pack:** This query is also `S1` in [cve_2026_142748_nemesiis](../../../cve_packs/cve_2026_142748_nemesiis/). Keep both copies in sync.
+
 > **Companion rule:** Pair with [T1190_nemesiis_asp_tmpfile_write](../T1190_nemesiis_asp_tmpfile_write/) (MDE endpoint rule) to correlate network-layer probe activity with host-side exploitation evidence.
 
 ## What this detects

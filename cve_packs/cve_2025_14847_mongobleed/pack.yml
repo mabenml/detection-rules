@@ -1,0 +1,204 @@
+id: 0aa75514-d5db-4b33-be95-bbca90cc506b
+title: "MongoBleed CVE-2025-14847: Detection Pack"
+type: cve_pack
+status: draft
+cves:
+  - CVE-2025-14847
+description: >
+  Splunk and Defender XDR queries for MongoBleed (CVE-2025-14847), a
+  pre-authentication heap memory disclosure in MongoDB Server's zlib network
+  message decompression. Detection is behavioral (high-velocity bursts of
+  short-lived connections), with exposure, vulnerable-version, and leaked-credential
+  reuse hunts, plus a mongod log detection ready for when those logs are onboarded.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+platforms:
+  - splunk
+  - microsoft_defender_xdr
+
+prerequisites:
+  macros:
+    - name: mongodb_ports
+      definition: "All_Traffic.dest_port IN (27017, 27018, 27019)"
+      notes: "MongoDB defaults (mongod/mongos, shardsvr, configsvr). Add any custom ports."
+    - name: mongobleed_burst_exclusions
+      definition: 'src="__none__"'
+      notes: "Tuning macro for legitimate high-churn clients (app tiers without connection pooling, monitoring)."
+    - name: mongod_logs
+      definition: "index=<mongo_index> sourcetype=<mongod JSON sourcetype>"
+      notes: "Appendix A only. mongod logs are not yet ingested."
+  lookups: []
+  data_models:
+    - Network_Traffic
+    - Authentication
+    - Vulnerabilities
+  tables:
+    - DeviceNetworkEvents
+    - DeviceInfo
+    - DeviceLogonEvents
+    - DeviceTvmSoftwareInventory
+    - DeviceTvmSoftwareVulnerabilities
+
+queries:
+  - id: S1
+    title: "MongoBleed-style connection burst to MongoDB"
+    file: splunk/s1_connection_burst.spl
+    standalone: detections/initial_access/T1190_mongobleed_cve_2025_14847_connection_burst/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access, credential_access]
+      techniques: [T1190, T1212]
+    severity: "dynamic (high-critical)"
+    schedule: "*/10 * * * *"
+    time_range: "earliest=-15m latest=now"
+    throttle: "src, dest for 6h"
+    known_fp_rate: low
+
+  - id: S2
+    title: "MongoDB reachable from the internet"
+    file: splunk/s2_internet_exposure.spl
+    standalone: detections/exposure/mongobleed_cve_2025_14847_internet_exposure/
+    platform: splunk
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: "earliest=-7d latest=now"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: S3
+    title: "Successful authentications from MongoBleed burst sources"
+    file: splunk/s3_burst_source_auth_reuse.spl
+    standalone: hunts/mongobleed_cve_2025_14847_auth_reuse/
+    platform: splunk
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access, persistence]
+      techniques: [T1078]
+    severity: high
+    schedule: ""
+    time_range: "earliest=-7d latest=now"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: S4
+    title: "Vulnerable asset exposure"
+    file: splunk/s4_vulnerable_assets.spl
+    standalone: detections/exposure/mongobleed_cve_2025_14847_vulnerable_assets/
+    platform: splunk
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K1
+    title: "MongoBleed-style inbound connection burst on MongoDB hosts"
+    file: kql/k1_connection_burst.kql
+    standalone: detections/initial_access/T1190_mongobleed_cve_2025_14847_connection_burst_mde/
+    platform: microsoft_defender_xdr
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access, credential_access]
+      techniques: [T1190, T1212]
+    severity: "dynamic (high-critical)"
+    schedule: "Every 1 hour"
+    time_range: "ago(1h)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K2
+    title: "Exposed MongoDB listeners"
+    file: kql/k2_exposed_listeners.kql
+    standalone: detections/exposure/mongobleed_cve_2025_14847_exposed_listeners_mde/
+    platform: microsoft_defender_xdr
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: "ago(7d)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K3
+    title: "Vulnerable MongoDB versions"
+    file: kql/k3_vulnerable_versions.kql
+    standalone: detections/exposure/mongobleed_cve_2025_14847_vulnerable_versions_mde/
+    platform: microsoft_defender_xdr
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: K4
+    title: "Follow-on activity from MongoBleed burst sources"
+    file: kql/k4_burst_source_follow_on.kql
+    standalone: hunts/mongobleed_cve_2025_14847_follow_on_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access, persistence, lateral_movement]
+      techniques: [T1078]
+    severity: high
+    schedule: ""
+    time_range: "ago(7d)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: A1
+    title: "mongod structured log: high-velocity connections without client metadata"
+    file: splunk/a1_mongod_log_metadata_ratio.spl
+    standalone: detections/initial_access/T1190_mongobleed_cve_2025_14847_mongod_log_metadata_ratio/
+    platform: splunk
+    type: detection
+    deployable: false          # mongod logs are not ingested into Splunk yet
+    mitre:
+      tactics: [initial_access, credential_access]
+      techniques: [T1190, T1212]
+    severity: "dynamic (high-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "src, dest"
+    known_fp_rate: low
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+  - https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1212/
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - memory-disclosure
+  - initial-access
+  - credential-access
+  - network-behavior
+  - defender-for-endpoint

@@ -1,0 +1,26 @@
+`mongod_logs` ("22943" OR "51800")
+| spath input=_raw path=id output=log_id
+| spath input=_raw path=attr.remote output=remote
+| spath input=_raw path=attr.doc.driver.name output=driver_name
+| where log_id=22943 OR log_id=51800
+| rex field=remote "^(?<src>\[?[^\]]+\]?):\d+$"
+| eval src = trim(src, "[]")
+| bin _time span=1m AS minute
+| stats count(eval(log_id=22943)) AS conn_in_minute
+        count(eval(log_id=51800)) AS meta_in_minute
+        values(driver_name) AS drivers
+        BY src, host, minute
+| stats sum(conn_in_minute) AS connections
+        sum(meta_in_minute) AS metadata_events
+        max(conn_in_minute) AS peak_conn_per_min
+        min(minute) AS first_seen max(minute) AS last_seen
+        values(drivers) AS drivers
+        BY src, host
+| eval metadata_ratio = round(metadata_events / connections, 3)
+| where connections >= 100 AND metadata_ratio < 0.1 AND peak_conn_per_min >= 500
+| eval severity = if(peak_conn_per_min > 1000, "critical", "high"),
+       cve = "CVE-2025-14847", signature = "MongoBleed: high-velocity connections without client metadata"
+| rename host AS dest
+| convert ctime(first_seen) ctime(last_seen)
+| table first_seen, last_seen, severity, signature, cve, src, dest, connections, metadata_events, metadata_ratio,
+        peak_conn_per_min, drivers

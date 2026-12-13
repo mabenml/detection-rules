@@ -1,0 +1,54 @@
+id: 9e31f6db-ab33-4af0-9589-538b853c6f4d
+title: "IIS CVE-2026-105519: Vulnerable Asset Exposure by IIS Presence (Defender Vulnerability Management)"
+status: production
+type: exposure
+description: >
+  Lists devices mapped to CVE-2026-105519 (and NemesIIS CVE-2026-142748) by Defender Vulnerability Management, prioritised by IIS presence and internet exposure.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#K5"
+cves:
+  - CVE-2026-105519
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "DeviceTvmSoftwareVulnerabilities"
+    - "DeviceProcessEvents"
+    - "DeviceInfo"
+  index: "DeviceTvmSoftwareVulnerabilities"
+
+detection:
+  kql: |
+    let IisHosts = DeviceProcessEvents
+        | where Timestamp > ago(30d)
+        | where FileName =~ "w3wp.exe"
+        | summarize LastW3wp = max(Timestamp) by DeviceId;
+    DeviceTvmSoftwareVulnerabilities
+    | where CveId in ("CVE-2026-105519", "CVE-2026-142748")
+    | summarize CVEs = make_set(CveId), RecommendedUpdates = make_set(RecommendedSecurityUpdate)
+                by DeviceId, DeviceName, OSPlatform, OSVersion
+    | join kind=leftouter IisHosts on DeviceId
+    | join kind=leftouter (
+        DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing, PublicIP) by DeviceId
+                   | project DeviceId, IsInternetFacing, PublicIP
+      ) on DeviceId
+    | extend RunsIis = isnotnull(LastW3wp)
+    | project DeviceName, OSPlatform, OSVersion, RunsIis, LastW3wp, IsInternetFacing, PublicIP, CVEs, RecommendedUpdates
+    | order by RunsIis desc, IsInternetFacing desc, DeviceName asc
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - exposure
+  - vulnerability-management
+  - defender-for-endpoint

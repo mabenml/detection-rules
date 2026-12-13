@@ -1,0 +1,73 @@
+id: b1cff88d-65ae-46d0-8cfc-f812546db6cb
+title: "MongoBleed CVE-2025-14847: Inbound Connection Burst on MongoDB Hosts (Defender)"
+status: draft
+description: >
+  KQL version of the MongoBleed connection-burst detection using host-side inbound connection telemetry from Defender for Endpoint on MongoDB servers.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#K1"
+
+mitre:
+  tactics:
+    - initial_access
+    - credential_access
+  techniques:
+    - T1190
+    - T1212
+  subtechniques: []
+
+platform:
+  siem: microsoft_defender_endpoint
+  data_sources:
+    - "Microsoft Defender for Endpoint (DeviceNetworkEvents)"
+  index: "DeviceNetworkEvents"
+
+detection:
+  kql: |
+    let MongoPorts = dynamic([27017, 27018, 27019]);
+    let MinTotalConnections = 100;   // Varonis / GOTT Labs
+    let MinPeakPerMinute = 500;      // Varonis (GOTT Labs uses 1000)
+    DeviceNetworkEvents
+    | where Timestamp > ago(1h)
+    | where ActionType == "InboundConnectionAccepted"
+    | where LocalPort in (MongoPorts)
+    | summarize PerMinute = count(), Process = take_any(InitiatingProcessFileName)
+                by DeviceId, DeviceName, RemoteIP, RemoteIPType, LocalPort, bin(Timestamp, 1m)
+    | summarize TotalConnections = sum(PerMinute), PeakPerMinute = max(PerMinute), ActiveMinutes = count(),
+                FirstSeen = min(Timestamp), LastSeen = max(Timestamp), Ports = make_set(LocalPort), Process = take_any(Process)
+                by DeviceId, DeviceName, RemoteIP, RemoteIPType
+    | where TotalConnections >= MinTotalConnections and PeakPerMinute >= MinPeakPerMinute
+    | extend Severity = iff(PeakPerMinute > 1000 or RemoteIPType == "Public", "Critical", "High")
+    | extend CVE = "CVE-2025-14847", Signature = "MongoBleed-style connection burst to MongoDB"
+    | project FirstSeen, LastSeen, DeviceId, DeviceName, Severity, CVE, Signature, RemoteIP, RemoteIPType, Ports, Process,
+              TotalConnections, PeakPerMinute, ActiveMinutes
+    | order by PeakPerMinute desc
+
+tuning:
+  false_positives:
+    - "App tiers without connection pooling"
+    - "Monitoring or load-testing tools"
+  known_fp_rate: low
+  suppression_suggestions:
+    - "| where RemoteIP !in (\"<known_client_ip>\")"
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: "Every 1 hour"
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1212/
+severity: critical
+confidence: medium
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - initial-access
+  - defender-for-endpoint

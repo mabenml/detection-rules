@@ -11,6 +11,8 @@
 | **SIEM** | Microsoft Defender for Endpoint |
 | **Data Sources** | DeviceFileEvents |
 
+> **Source pack:** This query is also `K1` in [cve_2026_142748_nemesiis](../../../cve_packs/cve_2026_142748_nemesiis/). Keep both copies in sync.
+
 ## What this detects
 
 CVE-2026-142748 (NemesIIS) abuses the ASP.NET dynamic compilation pipeline to drop files into the Temporary ASP.NET Files directory by way of path traversal or by writing through the Windows component store (`winsxs`). This rule fires when `w3wp.exe` creates a `.vb` or `.cmdline` file in Temporary ASP.NET Files that meets either of two conditions:

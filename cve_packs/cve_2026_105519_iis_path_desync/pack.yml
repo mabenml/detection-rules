@@ -1,0 +1,271 @@
+id: a1dd57c9-d785-4a3d-8cef-28ae1fa12e59
+title: "IIS Path Equivalence CVE-2026-105519: Detection Pack"
+type: cve_pack
+status: production
+cves:
+  - CVE-2026-105519
+description: >
+  Splunk, Defender XDR, and Sentinel queries for CVE-2026-105519, an actively
+  exploited IIS path-equivalence flaw where crafted cookieless path and query
+  sequences desynchronize the path used for authorization from the handler that
+  executes, bypassing ASP.NET Forms / URL authorization. Covers exploit-shaped
+  requests in IIS and WAF logs, request-to-crash correlation, w3wp.exe
+  post-exploitation, and vulnerable IIS asset exposure.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+platforms:
+  - splunk
+  - microsoft_defender_xdr
+  - microsoft_sentinel
+
+prerequisites:
+  macros:
+    - name: iis_logs
+      definition: "index=<iis_index> sourcetype=ms:iis:auto"
+      notes: "Splunk_TA_microsoft-iis, all IIS servers. S3 matches on sourcetype ms:iis:auto explicitly."
+    - name: web_request_index
+      definition: "index=<waf_index> sourcetype=<waf_sourcetype>"
+      notes: "WAF / reverse proxy / ADC logs that keep the raw (still-encoded) URL, CIM Web fields."
+    - name: wineventlog_application
+      definition: 'index=<wineventlog_index> source="WinEventLog:Application"'
+      notes: "Splunk_TA_windows, classic format."
+    - name: wineventlog_system
+      definition: 'index=<wineventlog_index> source="WinEventLog:System"'
+      notes: "Splunk_TA_windows, classic format."
+    - name: sysmon
+      definition: 'index=<sysmon_index> source="XmlWinEventLog:Microsoft-Windows-Sysmon/Operational"'
+      notes: ""
+    - name: iis_path_desync_exclusions
+      definition: 'src="__none__"'
+      notes: "Tuning macro for applications that legitimately emit matching URLs."
+    - name: iis_w3wp_child_exclusions
+      definition: 'dest="__none__"'
+      notes: "Tuning macro for known-good w3wp.exe children."
+  lookups: []
+  data_models:
+    - Endpoint.Processes
+    - Vulnerabilities
+  tables:
+    - DeviceEvents
+    - AlertInfo
+    - AlertEvidence
+    - DeviceProcessEvents
+    - DeviceFileEvents
+    - DeviceTvmSoftwareVulnerabilities
+    - DeviceInfo
+    - W3CIISLog (Sentinel)
+
+queries:
+  - id: S1
+    title: "IIS path/query desynchronization exploit attempts in IIS logs"
+    file: splunk/s1_iis_desync_attempt.spl
+    standalone: detections/initial_access/T1190_iis_cve_2026_105519_desync_attempt/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: "dynamic (medium-critical)"
+    schedule: "*/15 * * * *"
+    time_range: "earliest=-20m latest=now"
+    throttle: "src, dest for 24h"
+    known_fp_rate: medium
+
+  - id: S2
+    title: "IIS path/query desynchronization exploit attempts in WAF / reverse-proxy logs"
+    file: splunk/s2_waf_desync_attempt.spl
+    standalone: detections/initial_access/T1190_iis_cve_2026_105519_desync_attempt_waf/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: "dynamic (medium-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "src, dest"
+    known_fp_rate: medium
+
+  - id: S3
+    title: "Exploit-shaped request followed by IIS worker-process crash on the same server"
+    file: splunk/s3_desync_request_w3wp_crash.spl
+    standalone: detections/initial_access/T1190_iis_cve_2026_105519_desync_w3wp_crash/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: critical
+    schedule: ""
+    time_range: ""
+    throttle: "server"
+    known_fp_rate: low
+
+  - id: S4
+    title: "Suspicious child processes of the IIS worker process"
+    file: splunk/s4_w3wp_suspicious_child.spl
+    standalone: detections/execution/T1059_iis_cve_2026_105519_w3wp_child_process/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [execution, discovery]
+      techniques: [T1059.001, T1059.003, T1033, T1082, T1505.003]
+    severity: "dynamic (medium-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "dest, process"
+    known_fp_rate: medium
+
+  - id: S5
+    title: "IIS worker process writing server-side script / config files"
+    file: splunk/s5_w3wp_script_write.spl
+    standalone: hunts/iis_cve_2026_105519_w3wp_script_write/
+    platform: splunk
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003]
+    severity: high
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: S6
+    title: "Vulnerable asset exposure (scoped to hosts that run IIS)"
+    file: splunk/s6_vulnerable_iis_assets.spl
+    standalone: detections/exposure/iis_cve_2026_105519_vulnerable_assets/
+    platform: splunk
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K1
+    title: "Defender detections for CVE-2026-105519"
+    file: kql/k1_defender_detections.kql
+    standalone: hunts/iis_cve_2026_105519_defender_detections_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: ""
+    schedule: ""
+    time_range: "ago(14d)"
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K2
+    title: "IIS worker process crashes / faults"
+    file: kql/k2_w3wp_crashes.kql
+    standalone: hunts/iis_cve_2026_105519_w3wp_crashes_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: ""
+    schedule: ""
+    time_range: "ago(14d)"
+    throttle: ""
+    known_fp_rate: high
+
+  - id: K3
+    title: "Suspicious child processes of the IIS worker process"
+    file: kql/k3_w3wp_suspicious_child.kql
+    standalone: detections/execution/T1059_iis_cve_2026_105519_w3wp_child_process_mde/
+    platform: microsoft_defender_xdr
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [execution, discovery]
+      techniques: [T1059.001, T1059.003, T1033, T1082, T1505.003]
+    severity: "dynamic (medium-critical)"
+    schedule: "Every 24 hours"
+    time_range: "ago(1d)"
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: K4
+    title: "IIS worker process writing server-side script / config files"
+    file: kql/k4_w3wp_script_write.kql
+    standalone: hunts/iis_cve_2026_105519_w3wp_script_write_mde/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [persistence]
+      techniques: [T1505.003]
+    severity: high
+    schedule: ""
+    time_range: "ago(7d)"
+    throttle: ""
+    known_fp_rate: medium
+
+  - id: K5
+    title: "Vulnerable asset exposure, prioritised by IIS presence and internet exposure"
+    file: kql/k5_vulnerable_iis_assets.kql
+    standalone: detections/exposure/iis_cve_2026_105519_vulnerable_assets_mde/
+    platform: microsoft_defender_xdr
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K-opt
+    title: "Sentinel request-shape hunt on W3CIISLog"
+    file: kql/kopt_sentinel_w3ciislog_desync.kql
+    standalone: hunts/iis_cve_2026_105519_request_shape_sentinel/
+    platform: microsoft_sentinel
+    type: hunt
+    deployable: false          # requires IIS logs in Sentinel (W3CIISLog via AMA/MMA)
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: "dynamic (medium-critical)"
+    schedule: ""
+    time_range: "ago(14d)"
+    throttle: ""
+    known_fp_rate: medium
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://support.microsoft.com/help/5143580
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://www.bleepingcomputer.com/news/security/microsoft-releases-emergency-patch-for-new-iis-zero-day-exploited-in-attacks/
+  - https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+  - https://attack.mitre.org/techniques/T1190/
+  - https://attack.mitre.org/techniques/T1505/003/
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - path-equivalence
+  - forms-authentication
+  - initial-access
+  - exploit
+  - defender-for-endpoint
+  - sentinel

@@ -1,0 +1,41 @@
+`iis_logs`
+| eval stem       = coalesce(cs_uri_stem, uri_path),
+       query      = coalesce(cs_uri_query, uri_query, "-"),
+       uri_raw    = lower(stem . if(query == "-", "", "?" . query)),
+       uri_dec    = lower(urldecode(uri_raw)),
+       method     = upper(coalesce(cs_method, http_method)),
+       src        = coalesce(c_ip, src),
+       dest       = coalesce(dest, s_computername, host),
+       status     = coalesce(sc_status, status),
+       user_agent = replace(coalesce(cs_User_Agent, http_user_agent, "-"), "\+", " ")
+| where match(uri_dec, "\(x\(|/\.\.\?|\\\\\.\.") OR match(uri_raw, "%2e%2e|%5c%2e%2e")
+| search NOT `iis_path_desync_exclusions`
+| eval desync_marker = if(match(uri_dec, "\(x\(|/\.\.\?|\\\\\.\.") OR match(uri_raw, "%2e%2e|%5c%2e%2e"), 1, 0)
+| eval indicators = mvappend(
+      if(match(uri_dec, "\(x\("), "cookieless_x_segment", null()),
+      if(match(uri_dec, "/\.\.\?"), "traversal_at_query_boundary", null()),
+      if(match(uri_dec, "\\\\\.\."), "backslash_traversal", null()),
+      if(match(uri_raw, "%2e%2e|%5c%2e%2e"), "encoded_traversal", null()),
+      if(desync_marker=1 AND match(uri_dec, "webresource\.axd"), "webresource_axd_desync", null()),
+      if(match(uri_dec, "\(x\(") AND method="POST", "post_with_cookieless_segment_nemesiis_shape", null()))
+| eval response_class = case(status>=200 AND status<300, "2xx", status>=300 AND status<400, "3xx", status>=400 AND status<500, "4xx", status>=500, "5xx", true(), "unknown")
+| stats count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(indicators) AS indicators
+        values(method) AS method
+        values(stem) AS uri_stem
+        values(query) AS uri_query
+        values(status) AS status
+        values(response_class) AS response_class
+        values(user_agent) AS user_agent
+        BY src, dest
+| eval indicator_count = mvcount(indicators)
+| eval severity = case(isnotnull(mvfind(indicators, "^webresource_axd_desync$")), "critical",
+                       isnotnull(mvfind(indicators, "^cookieless_x_segment$")) AND isnotnull(mvfind(indicators, "^(traversal_at_query_boundary|backslash_traversal|encoded_traversal)$")), "critical",
+                       isnotnull(mvfind(indicators, "^(cookieless_x_segment|traversal_at_query_boundary|backslash_traversal)$")), "high",
+                       true(), "medium")
+| eval cve = if(isnotnull(mvfind(indicators, "nemesiis_shape")), "CVE-2026-105519 and/or CVE-2026-142748 (NemesIIS)", "CVE-2026-105519"),
+       signature = "IIS path/query desynchronization access-bypass attempt"
+| convert ctime(first_seen) ctime(last_seen)
+| sort - indicator_count
+| table first_seen, last_seen, severity, signature, cve, src, dest, method, uri_stem, uri_query, status, response_class, indicators, user_agent, count

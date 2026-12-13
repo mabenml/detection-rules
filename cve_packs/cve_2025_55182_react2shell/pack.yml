@@ -1,0 +1,99 @@
+id: a6f58b99-9bd9-4dca-82fd-da1e313c8a5e
+title: "React2Shell CVE-2025-55182: Detection Pack"
+type: cve_pack
+status: production
+cves:
+  - CVE-2025-55182
+  - CVE-2025-66478
+description: >
+  Splunk queries for React2Shell (CVE-2025-55182), a CVSS 10.0 unauthenticated
+  remote code execution flaw in React Server Components (Next.js tracked it
+  separately as CVE-2025-66478, later rejected as a duplicate). Covers exploit
+  payloads in web/WAF logs, suspicious child processes of Node.js / Next.js
+  servers, and vulnerable asset exposure.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+platforms:
+  - splunk
+
+prerequisites:
+  macros:
+    - name: web_request_index
+      definition: "index=<waf_index> sourcetype=<waf_sourcetype>"
+      notes: "WAF / reverse proxy / ADC logs that include request headers AND request bodies."
+    - name: react2shell_child_process_exclusions
+      definition: 'dest="__none__"'
+      notes: "Tuning macro for known-good Node.js child processes (build agents, app-specific tooling)."
+  lookups: []
+  data_models:
+    - Endpoint.Processes
+    - Vulnerabilities
+  tables: []
+
+queries:
+  - id: S1
+    title: "Exploit attempts in web or WAF logs"
+    file: splunk/s1_exploit_attempt_web_waf.spl
+    standalone: detections/initial_access/T1190_react2shell_cve_2025_55182_exploit_attempt_waf/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: "dynamic (medium-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "src, dest"
+    known_fp_rate: low
+
+  - id: S2
+    title: "Suspicious child processes of Node.js / Next.js"
+    file: splunk/s2_node_suspicious_child_process.spl
+    standalone: detections/execution/T1059_react2shell_cve_2025_55182_node_child_process/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [execution]
+      techniques: [T1059.004, T1059.001, T1190]
+    severity: "dynamic (high-critical)"
+    schedule: ""
+    time_range: ""
+    throttle: "dest, process"
+    known_fp_rate: medium
+
+  - id: S3
+    title: "Vulnerable asset exposure"
+    file: splunk/s3_vulnerable_assets.spl
+    standalone: detections/exposure/react2shell_cve_2025_55182_vulnerable_assets/
+    platform: splunk
+    type: exposure
+    deployable: true
+    mitre:
+      tactics: []
+      techniques: []
+    severity: informational
+    schedule: ""
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+references:
+  - https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components
+  - https://vercel.com/changelog/cve-2025-55182
+  - https://www.tenable.com/blog/react2shell-cve-2025-55182-react-server-components-rce
+  - https://research.jfrog.com/post/react2shell/
+  - https://attack.mitre.org/techniques/T1190/
+tags:
+  - react
+  - nextjs
+  - nodejs
+  - react2shell
+  - cve-2025-55182
+  - initial-access
+  - exploit
+  - deserialization

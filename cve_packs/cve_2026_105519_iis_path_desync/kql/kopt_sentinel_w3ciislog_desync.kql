@@ -1,0 +1,20 @@
+W3CIISLog
+| where TimeGenerated > ago(14d)
+| extend Uri = tolower(strcat(csUriStem, iff(isempty(csUriQuery) or csUriQuery == "-", "", strcat("?", csUriQuery))))
+| extend UriDec = url_decode(Uri)
+| extend CookielessX = UriDec contains "(x(",
+         QueryBoundaryTraversal = UriDec contains "/..?",
+         BackslashTraversal = UriDec matches regex @"\\\.\.",
+         EncodedTraversal = Uri contains "%2e%2e" or Uri contains "%5c%2e%2e"
+| where CookielessX or QueryBoundaryTraversal or BackslashTraversal or EncodedTraversal
+| extend WebResourceDesync = UriDec contains "webresource.axd"
+| extend Severity = case(WebResourceDesync or (CookielessX and (QueryBoundaryTraversal or BackslashTraversal or EncodedTraversal)), "Critical",
+                         CookielessX or QueryBoundaryTraversal or BackslashTraversal, "High",
+                         "Medium")
+| extend CVE = iff(CookielessX and csMethod =~ "POST", "CVE-2026-105519 and/or CVE-2026-142748 (NemesIIS)", "CVE-2026-105519")
+| summarize FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Requests = count(),
+            Uris = make_set(Uri, 20), Statuses = make_set(scStatus), UserAgents = make_set(csUserAgent, 5),
+            Severity = max(case(Severity == "Critical", 3, Severity == "High", 2, 1)), CVEs = make_set(CVE)
+            by cIP, Computer
+| extend Severity = case(Severity == 3, "Critical", Severity == 2, "High", "Medium")
+| order by Severity asc, Requests desc

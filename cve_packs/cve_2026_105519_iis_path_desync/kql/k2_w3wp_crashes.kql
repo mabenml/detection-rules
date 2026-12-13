@@ -1,0 +1,13 @@
+DeviceEvents
+| where Timestamp > ago(14d)
+| where InitiatingProcessFileName =~ "w3wp.exe" or FileName =~ "w3wp.exe"
+        or AdditionalFields has_any ("w3wp.exe", "Application Error", "5011")
+| where ActionType has_any ("Crash", "Fault", "Error") or AdditionalFields has_any ("Application Error", "5011")
+| summarize FaultCount = count(), FirstSeen = min(Timestamp), LastSeen = max(Timestamp),
+            ActionTypes = make_set(ActionType), Samples = make_set(AdditionalFields, 5)
+            by DeviceId, DeviceName, bin(Timestamp, 1h)
+| join kind=leftouter (
+    DeviceInfo | summarize arg_max(Timestamp, IsInternetFacing) by DeviceId | project DeviceId, IsInternetFacing
+  ) on DeviceId
+| extend CVE = "CVE-2026-105519"
+| order by FaultCount desc

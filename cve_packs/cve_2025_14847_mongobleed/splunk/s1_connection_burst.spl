@@ -1,0 +1,26 @@
+| tstats summariesonly=true allow_old_summaries=true count AS connections
+    sum(All_Traffic.bytes_out) AS bytes_out sum(All_Traffic.bytes_in) AS bytes_in
+    FROM datamodel=Network_Traffic.All_Traffic
+    WHERE `mongodb_ports` All_Traffic.action="allowed"
+    BY _time span=1m All_Traffic.src All_Traffic.dest All_Traffic.dest_port
+| rename All_Traffic.* AS *
+| search NOT `mongobleed_burst_exclusions`
+| stats sum(connections) AS total_connections
+        max(connections) AS peak_conn_per_min
+        dc(_time) AS active_minutes
+        sum(bytes_out) AS bytes_out sum(bytes_in) AS bytes_in
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(dest_port) AS dest_port
+        BY src, dest
+| where total_connections >= 100 AND peak_conn_per_min >= 500
+| eval src_is_public = if(cidrmatch("10.0.0.0/8", src) OR cidrmatch("172.16.0.0/12", src) OR cidrmatch("192.168.0.0/16", src)
+                          OR cidrmatch("127.0.0.0/8", src) OR cidrmatch("100.64.0.0/10", src) OR cidrmatch("169.254.0.0/16", src), "no", "yes")
+| eval avg_bytes_out_per_conn = round(bytes_out / total_connections, 1),
+       avg_bytes_in_per_conn  = round(bytes_in / total_connections, 1)
+| eval severity = case(peak_conn_per_min > 1000 OR src_is_public="yes", "critical",
+                       true(), "high")
+| eval cve = "CVE-2025-14847", signature = "MongoBleed-style connection burst to MongoDB (possible pre-auth memory disclosure)"
+| convert ctime(first_seen) ctime(last_seen)
+| sort - peak_conn_per_min
+| table first_seen, last_seen, severity, signature, cve, src, src_is_public, dest, dest_port, total_connections,
+        peak_conn_per_min, active_minutes, avg_bytes_out_per_conn, avg_bytes_in_per_conn

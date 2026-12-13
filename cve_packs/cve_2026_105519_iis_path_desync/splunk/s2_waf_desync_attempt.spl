@@ -1,0 +1,32 @@
+`web_request_index`
+| eval uri_raw    = lower(coalesce(url, uri_path . if(isnull(uri_query) OR uri_query=="", "", "?" . uri_query))),
+       uri_dec    = lower(urldecode(uri_raw)),
+       method     = upper(http_method)
+| where match(uri_dec, "\(x\(|/\.\.\?|\\\\\.\.") OR match(uri_raw, "%2e%2e|%5c%2e%2e")
+| search NOT `iis_path_desync_exclusions`
+| eval indicators = mvappend(
+      if(match(uri_dec, "\(x\("), "cookieless_x_segment", null()),
+      if(match(uri_dec, "/\.\.\?"), "traversal_at_query_boundary", null()),
+      if(match(uri_dec, "\\\\\.\."), "backslash_traversal", null()),
+      if(match(uri_raw, "%2e%2e|%5c%2e%2e"), "encoded_traversal", null()),
+      if(match(uri_dec, "webresource\.axd"), "webresource_axd_desync", null()),
+      if(match(uri_dec, "\(x\(") AND method="POST", "post_with_cookieless_segment_nemesiis_shape", null()))
+| stats count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(indicators) AS indicators
+        values(method) AS method
+        values(uri_raw) AS url
+        values(status) AS status
+        values(action) AS waf_action
+        values(http_user_agent) AS user_agent
+        BY src, dest
+| eval indicator_count = mvcount(indicators)
+| eval severity = case(isnotnull(mvfind(indicators, "^webresource_axd_desync$")), "critical",
+                       isnotnull(mvfind(indicators, "^cookieless_x_segment$")) AND isnotnull(mvfind(indicators, "^(traversal_at_query_boundary|backslash_traversal|encoded_traversal)$")), "critical",
+                       isnotnull(mvfind(indicators, "^(cookieless_x_segment|traversal_at_query_boundary|backslash_traversal)$")), "high",
+                       true(), "medium")
+| eval cve = if(isnotnull(mvfind(indicators, "nemesiis_shape")), "CVE-2026-105519 and/or CVE-2026-142748 (NemesIIS)", "CVE-2026-105519"),
+       signature = "IIS path/query desynchronization access-bypass attempt (WAF/proxy)"
+| convert ctime(first_seen) ctime(last_seen)
+| sort - indicator_count
+| table first_seen, last_seen, severity, signature, cve, src, dest, method, url, status, waf_action, indicators, user_agent, count

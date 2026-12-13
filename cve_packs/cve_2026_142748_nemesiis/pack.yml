@@ -1,0 +1,97 @@
+id: 443a8296-68d5-4e2d-b51a-5f1f3dbd94b3
+title: "NemesIIS CVE-2026-142748: Detection Pack"
+type: cve_pack
+status: production
+cves:
+  - CVE-2026-142748
+description: >
+  Splunk and Defender XDR queries for NemesIIS (CVE-2026-142748), which abuses
+  ASP.NET route handling and the dynamic compilation pipeline on IIS. Covers
+  route-manipulation probes in WAF logs, suspicious w3wp.exe file creation in
+  Temporary ASP.NET Files or winsxs, and a post-alert timeline hunt across process,
+  file and network activity.
+
+author: Michael Maben
+created: 2026-12-09
+modified: 2026-12-12
+
+platforms:
+  - splunk
+  - microsoft_defender_xdr
+
+prerequisites:
+  macros:
+    - name: waf_events
+      definition: "index=<waf_index> sourcetype=<waf_sourcetype>"
+      notes: "WAF or reverse proxy logs."
+  lookups:
+    - name: asset_inventory_lookup
+      fields: "ip, name"
+      notes: "Resolves destination IPs to system names. Optional; remove the lookup lines if you don't have one."
+  data_models: []
+  tables:
+    - DeviceFileEvents
+    - DeviceProcessEvents
+    - DeviceNetworkEvents
+
+queries:
+  - id: S1
+    title: "Probe pattern in WAF logs"
+    file: splunk/s1_waf_route_probe.spl
+    standalone: detections/initial_access/T1190_nemesiis_route_probe/
+    platform: splunk
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: high
+    schedule: "*/5 * * * *"
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K1
+    title: "Suspicious file creation by IIS worker process"
+    file: kql/k1_asp_tmpfile_write.kql
+    standalone: detections/initial_access/T1190_nemesiis_asp_tmpfile_write/
+    platform: microsoft_defender_xdr
+    type: detection
+    deployable: true
+    mitre:
+      tactics: [initial_access]
+      techniques: [T1190]
+    severity: high
+    schedule: "*/15 * * * *"
+    time_range: ""
+    throttle: ""
+    known_fp_rate: low
+
+  - id: K2
+    title: "Post-alert threat hunt (w3wp.exe process / file / network timeline)"
+    file: kql/k2_post_alert_timeline_hunt.kql
+    standalone: hunts/nemesiis_cve_2026_142748/
+    platform: microsoft_defender_xdr
+    type: hunt
+    deployable: true
+    mitre:
+      tactics: [initial_access, execution, command_and_control]
+      techniques: [T1190, T1059, T1071]
+    severity: ""
+    schedule: ""
+    time_range: "ago(7d), set via LookbackStart / LookbackEnd"
+    throttle: ""
+    known_fp_rate: ""
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748
+  - https://attack.mitre.org/techniques/T1190/
+tags:
+  - iis
+  - asp-net
+  - nemesiis
+  - cve-2026-142748
+  - initial-access
+  - exploit
+  - path-traversal
+  - defender-for-endpoint

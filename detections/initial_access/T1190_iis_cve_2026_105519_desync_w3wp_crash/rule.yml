@@ -1,0 +1,80 @@
+id: 0d8acb21-c3d1-4d30-9ae4-50d412797a5e
+title: "IIS CVE-2026-105519: Desync Request Followed by w3wp.exe Crash"
+status: production
+description: >
+  Implements Microsoft's guidance to correlate suspicious requests with crash events: an exploit-shaped IIS request and a w3wp.exe Application Error or WAS worker-process failure on the same server in the same 10-minute window, the signature of the out-of-bounds read variant.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2026_105519_iis_path_desync#S3"
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - "IIS W3C logs"
+    - "Windows Application log (EventCode 1000)"
+    - "Windows System log (Microsoft-Windows-WAS 5009 / 5011)"
+  index: "iis_logs, wineventlog_application, wineventlog_system (macros)"
+
+detection:
+  spl: |
+    (`iis_logs`) OR (`wineventlog_application` EventCode=1000 "w3wp.exe") OR (`wineventlog_system` SourceName="Microsoft-Windows-WAS" EventCode IN (5009, 5011))
+    | eval server = lower(mvindex(split(host, "."), 0))
+    | eval stem    = coalesce(cs_uri_stem, uri_path),
+           query   = coalesce(cs_uri_query, uri_query, "-"),
+           uri_raw = lower(stem . if(query == "-", "", "?" . query)),
+           uri_dec = lower(urldecode(uri_raw))
+    | eval event_class = case(sourcetype=="ms:iis:auto" AND (match(uri_dec, "\(x\(|/\.\.\?|\\\\\.\.") OR match(uri_raw, "%2e%2e|%5c%2e%2e")), "exploit_request",
+                              EventCode==1000 AND match(Message, "(?i)Faulting application name:\s*w3wp\.exe"), "w3wp_crash",
+                              in(EventCode, "5009", "5011") AND SourceName=="Microsoft-Windows-WAS", "was_worker_failure",
+                              true(), null())
+    | where isnotnull(event_class)
+    | eval request_src = if(event_class=="exploit_request", coalesce(c_ip, src), null()),
+           request     = if(event_class=="exploit_request", uri_raw, null()),
+           crash_msg   = if(event_class!="exploit_request", substr(Message, 1, 250), null())
+    | bin _time span=10m
+    | stats count(eval(event_class=="exploit_request")) AS exploit_requests
+            count(eval(event_class!="exploit_request")) AS crash_events
+            values(event_class) AS event_classes
+            values(request_src) AS src
+            values(request) AS requests
+            values(crash_msg) AS crash_messages
+            BY _time, server
+    | where exploit_requests > 0 AND crash_events > 0
+    | eval severity = "critical", cve = "CVE-2026-105519",
+           signature = "IIS desync exploit request followed by w3wp.exe crash / WAS worker failure"
+    | rename _time AS window_start
+    | convert ctime(window_start)
+    | table window_start, severity, signature, cve, server, src, exploit_requests, crash_events, event_classes, requests, crash_messages
+
+tuning:
+  false_positives:
+    - "Unrelated application crashes coinciding with traversal scanning"
+  known_fp_rate: low
+  suppression_suggestions:
+    - ""
+
+performance:
+  typical_runtime: ""
+  search_mode: scheduled
+  recommended_schedule: ""
+
+references:
+  - https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519
+  - https://cyberscoop.com/microsoft-emergency-out-of-band-iis-patch-cve-2026-105519/
+  - https://attack.mitre.org/techniques/T1190/
+severity: critical
+confidence: medium
+tags:
+  - iis
+  - asp-net
+  - cve-2026-105519
+  - initial-access

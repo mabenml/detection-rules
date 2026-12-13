@@ -1,0 +1,51 @@
+id: 7ebbc0e1-5258-4b7c-94d3-b44e219174c8
+title: "MongoBleed CVE-2025-14847: MongoDB Reachable from the Internet"
+status: draft
+type: exposure
+description: >
+  Lists MongoDB servers that accepted connections from public IPs over the last 7 days: the instances exposed to MongoBleed's pre-auth attack surface.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+source_pack: "cve_packs/cve_2025_14847_mongobleed#S2"
+cves:
+  - CVE-2025-14847
+
+platform:
+  siem: splunk
+  data_sources:
+    - "CIM Network_Traffic data model (accelerated)"
+  index: "datamodel=Network_Traffic"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count AS connections
+        min(_time) AS first_seen max(_time) AS last_seen
+        FROM datamodel=Network_Traffic.All_Traffic
+        WHERE `mongodb_ports` All_Traffic.action="allowed"
+        BY All_Traffic.dest All_Traffic.dest_port All_Traffic.src
+    | rename All_Traffic.* AS *
+    | where NOT (cidrmatch("10.0.0.0/8", src) OR cidrmatch("172.16.0.0/12", src) OR cidrmatch("192.168.0.0/16", src)
+                 OR cidrmatch("127.0.0.0/8", src) OR cidrmatch("100.64.0.0/10", src) OR cidrmatch("169.254.0.0/16", src))
+    | stats sum(connections) AS connections dc(src) AS distinct_sources values(src) AS sample_sources
+            min(first_seen) AS first_seen max(last_seen) AS last_seen
+            BY dest, dest_port
+    | eval sample_sources = mvindex(sample_sources, 0, 9)
+    | eval cve = "CVE-2025-14847", signature = "MongoDB port accepting connections from public internet"
+    | convert ctime(first_seen) ctime(last_seen)
+    | sort - distinct_sources
+    | table first_seen, last_seen, signature, cve, dest, dest_port, distinct_sources, sample_sources, connections
+
+performance:
+  search_mode: ad_hoc
+
+references:
+  - https://jira.mongodb.org/browse/SERVER-115508
+  - https://github.com/joe-desimone/mongobleed
+tags:
+  - mongodb
+  - mongobleed
+  - cve-2025-14847
+  - exposure
+  - vulnerability-management

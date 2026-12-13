@@ -1,0 +1,11 @@
+DeviceFileEvents
+| where Timestamp > ago(7d)
+| where InitiatingProcessFileName =~ "w3wp.exe"
+| where ActionType in ("FileCreated", "FileModified", "FileRenamed")
+| where FileName matches regex @"(?i)\.(aspx|ashx|asmx|asp|cshtml|config)$"
+| where FolderPath !contains @"\Temporary ASP.NET Files\"
+| extend AppPool = extract(@"(?i)-ap\s+""([^""]+)""", 1, InitiatingProcessCommandLine)
+| extend Severity = "High", CVE = "CVE-2026-105519 / CVE-2026-142748 (post-exploitation, not CVE-specific)"
+| project Timestamp, DeviceId, DeviceName, Severity, CVE, AppPool, ActionType, FolderPath, FileName, SHA256,
+          InitiatingProcessAccountName, ReportId
+| order by Timestamp desc

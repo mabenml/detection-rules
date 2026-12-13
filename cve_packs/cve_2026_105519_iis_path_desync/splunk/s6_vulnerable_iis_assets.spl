@@ -1,0 +1,20 @@
+| tstats summariesonly=true allow_old_summaries=true count
+    min(_time) AS first_detected max(_time) AS last_detected
+    values(Vulnerabilities.signature) AS signature
+    values(Vulnerabilities.severity) AS severity
+    FROM datamodel=Vulnerabilities
+    WHERE Vulnerabilities.cve="CVE-2026-105519"
+    BY Vulnerabilities.dest
+| rename Vulnerabilities.* AS *
+| eval dest = lower(mvindex(split(dest, "."), 0))
+| join type=left dest
+    [| tstats summariesonly=true allow_old_summaries=true count AS w3wp_launches
+         FROM datamodel=Endpoint.Processes WHERE Processes.process_name="w3wp.exe" earliest=-30d
+         BY Processes.dest
+     | rename Processes.dest AS dest
+     | eval dest = lower(mvindex(split(dest, "."), 0)), runs_iis = "yes"
+     | fields dest, runs_iis, w3wp_launches ]
+| fillnull value="not observed" runs_iis
+| convert ctime(first_detected) ctime(last_detected)
+| sort - runs_iis, - last_detected
+| table dest, runs_iis, w3wp_launches, signature, severity, first_detected, last_detected
