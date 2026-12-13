@@ -1,0 +1,78 @@
+id: 28d71d66-4842-4022-9b78-4e2ff966fa78
+title: "Fortinet CVE-2026-147577: FortiManager/FortiAnalyzer Admin Interface Access from Untrusted Source"
+status: production
+description: >
+  Detects HTTP/HTTPS connections to FortiManager or FortiAnalyzer administrative
+  interfaces from sources not on the admin allowlist. CVE-2026-147577 (FG-IR-26-290)
+  is exploited through crafted requests to this interface, and Fortinet's interim
+  mitigation is to restrict it to trusted administrator IPs; this rule detects
+  exposure and access that violates that restriction. Severity is raised when the
+  traffic was allowed rather than blocked.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - CIM Network_Traffic data model (accelerated) — firewall / flow logs
+    - fortinet_mgmt_assets lookup (ip, asset_name)
+    - fortinet_mgmt_admin_allowlist lookup (src, allowed)
+  index: "datamodel=Network_Traffic"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(All_Traffic.action) AS action
+        FROM datamodel=Network_Traffic
+        WHERE All_Traffic.dest_port IN (80, 443)
+          [| inputlookup fortinet_mgmt_assets | rename ip AS All_Traffic.dest | fields All_Traffic.dest]
+        BY All_Traffic.src All_Traffic.dest All_Traffic.dest_port
+    | rename All_Traffic.* AS *
+    | lookup fortinet_mgmt_admin_allowlist src OUTPUT allowed
+    | where isnull(allowed)
+    | lookup fortinet_mgmt_assets ip AS dest OUTPUT asset_name AS mgmt_dest
+    | eval severity = if(isnotnull(mvfind(action, "allowed")), "high", "medium")
+    | eval cve = "CVE-2026-147577", signature = "FMG/FAZ admin interface accessed from non-allowlisted source"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, src, dest, mgmt_dest, dest_port, action, count
+
+tuning:
+  false_positives:
+    - Administrators connecting from new or unlisted jump hosts, VPN pools, or workstations
+    - Internal monitoring, vulnerability scanning, or backup systems that poll the HTTPS interface
+    - FortiGate or FortiClient EMS components that communicate with FortiManager/FortiAnalyzer over HTTPS
+  known_fp_rate: medium
+  suppression_suggestions:
+    - "Add legitimate admin sources to fortinet_mgmt_admin_allowlist (configure the lookup with match_type CIDR(src) to allowlist subnets)"
+    - "| where NOT (mvcount(action)=1 AND action=\"blocked\")"
+
+performance:
+  typical_runtime: "<5s"
+  search_mode: scheduled
+  recommended_schedule: "*/15 * * * *"
+
+references:
+  - https://fortiguard.fortinet.com/psirt/FG-IR-26-290
+  - https://thehackernews.com/2026/12/critical-fortinet-flaw-allowing.html
+  - https://securityaffairs.com/205197/hacking/fortinet-fixes-critical-fortimanager-flaw-exploited-in-the-wild.html
+  - https://attack.mitre.org/techniques/T1190/
+severity: high
+confidence: medium
+tags:
+  - fortinet
+  - fortimanager
+  - fortianalyzer
+  - cve-2026-147577
+  - initial-access
+  - exposure
+  - admin-interface

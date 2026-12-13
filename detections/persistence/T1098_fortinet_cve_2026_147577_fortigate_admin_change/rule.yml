@@ -1,0 +1,73 @@
+id: 55e8906d-6a1b-43a4-8c13-9cb7dfda2bb5
+title: "Fortinet CVE-2026-147577: Admin or Account Changes on Managed FortiGate"
+status: production
+description: >
+  Detects creation or modification of administrator accounts, API users, admin
+  profiles, and local users on FortiGate devices. A FortiManager compromised via
+  CVE-2026-147577 (FG-IR-26-290) can push configuration to every device it manages;
+  new or altered privileged accounts on managed FortiGates are a likely persistence
+  step following appliance compromise.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+mitre:
+  tactics:
+    - persistence
+  techniques:
+    - T1098
+    - T1136.001
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - FortiGate system event logs (sourcetype fortigate_event, type=event subtype=system)
+  index: "fortigate_event_index (macro — define index for FortiGate event logs)"
+
+detection:
+  spl: |
+    `fortigate_event_index` sourcetype=fortigate_event type=event subtype=system
+        cfgpath IN ("system.admin", "system.api-user", "system.accprofile", "user.local")
+        action IN ("Add", "Edit")
+    | stats count
+            min(_time) AS first_seen max(_time) AS last_seen
+            values(action) AS actions
+            values(cfgobj) AS objects
+            values(cfgattr) AS attributes
+            values(ui) AS interface
+            BY devname, user, cfgpath
+    | eval cve = "CVE-2026-147577", signature = "Admin or account configuration change on FortiGate"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, signature, cve, devname, user, interface, cfgpath, actions, objects, attributes, count
+
+tuning:
+  false_positives:
+    - Routine administrator account maintenance (password changes, profile edits, onboarding/offboarding)
+    - Legitimate FortiManager policy package or device-settings installs that touch admin or user objects
+    - Automation or API-driven provisioning tools
+  known_fp_rate: high
+  suppression_suggestions:
+    - "| where NOT (user IN (\"approved_admin_1\", \"approved_admin_2\") AND NOT match(interface, \"(?i)fortimanager|fgfm\"))"
+    - "Correlate with change-management tickets for the same devname and time window"
+
+performance:
+  typical_runtime: "<5s"
+  search_mode: scheduled
+  recommended_schedule: "*/15 * * * *"
+
+references:
+  - https://fortiguard.fortinet.com/psirt/FG-IR-26-290
+  - https://securityaffairs.com/205197/hacking/fortinet-fixes-critical-fortimanager-flaw-exploited-in-the-wild.html
+  - https://attack.mitre.org/techniques/T1098/
+  - https://attack.mitre.org/techniques/T1136/001/
+severity: medium
+confidence: low
+tags:
+  - fortinet
+  - fortigate
+  - fortimanager
+  - cve-2026-147577
+  - persistence
+  - account-manipulation

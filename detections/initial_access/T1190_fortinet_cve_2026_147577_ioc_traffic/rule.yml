@@ -1,0 +1,78 @@
+id: 2c401274-1679-4b69-8e03-aecc22b2af92
+title: "Fortinet CVE-2026-147577: Traffic Involving Published IOC IPs"
+status: production
+description: >
+  Detects network traffic to or from the four attack-origin IP addresses published
+  for CVE-2026-147577 (FG-IR-26-290), an actively exploited authentication bypass in
+  the FortiManager / FortiAnalyzer administrative interface. Escalates to critical when
+  either side of the connection is a known FortiManager or FortiAnalyzer asset.
+  Companion to T1190_fortinet_cve_2026_147577_admin_access and
+  T1098_fortinet_cve_2026_147577_fortigate_admin_change.
+
+author: Michael Maben
+created: 2026-12-12
+modified: 2026-12-12
+
+mitre:
+  tactics:
+    - initial_access
+  techniques:
+    - T1190
+  subtechniques: []
+
+platform:
+  siem: splunk
+  data_sources:
+    - CIM Network_Traffic data model (accelerated) — firewall / flow logs
+    - fortinet_mgmt_assets lookup (ip, asset_name)
+  index: "datamodel=Network_Traffic"
+
+detection:
+  spl: |
+    | tstats summariesonly=true allow_old_summaries=true count
+        min(_time) AS first_seen max(_time) AS last_seen
+        values(All_Traffic.action) AS action
+        values(All_Traffic.dest_port) AS dest_port
+        FROM datamodel=Network_Traffic
+        WHERE All_Traffic.src IN ("166.88.100.226", "13.193.195.208", "96.126.191.254", "107.149.105.246")
+           OR All_Traffic.dest IN ("166.88.100.226", "13.193.195.208", "96.126.191.254", "107.149.105.246")
+        BY All_Traffic.src All_Traffic.dest
+    | rename All_Traffic.* AS *
+    | lookup fortinet_mgmt_assets ip AS src OUTPUT asset_name AS mgmt_src
+    | lookup fortinet_mgmt_assets ip AS dest OUTPUT asset_name AS mgmt_dest
+    | eval relationship = case(isnotnull(mgmt_src), "FMG/FAZ -> IOC",
+                               isnotnull(mgmt_dest), "IOC -> FMG/FAZ",
+                               true(), "IOC <-> other asset")
+    | eval severity = if(isnotnull(mgmt_src) OR isnotnull(mgmt_dest), "critical", "high")
+    | eval cve = "CVE-2026-147577", signature = "Traffic involving FG-IR-26-290 IOC IP"
+    | convert ctime(first_seen) ctime(last_seen)
+    | table first_seen, last_seen, severity, signature, cve, relationship, src, dest, mgmt_src, mgmt_dest, dest_port, action, count
+
+tuning:
+  false_positives:
+    - IOC IPs hosted on shared or cloud infrastructure may be reassigned to benign tenants over time; re-validate hits against current threat intelligence
+    - Internet scanning that reaches non-Fortinet assets and is blocked at the perimeter (relationship "IOC <-> other asset" with action=blocked)
+  known_fp_rate: low
+  suppression_suggestions:
+    - "| where NOT (relationship=\"IOC <-> other asset\" AND mvcount(action)=1 AND action=\"blocked\")"
+
+performance:
+  typical_runtime: "<5s"
+  search_mode: scheduled
+  recommended_schedule: "*/15 * * * *"
+
+references:
+  - https://fortiguard.fortinet.com/psirt/FG-IR-26-290
+  - https://thehackernews.com/2026/12/critical-fortinet-flaw-allowing.html
+  - https://securityaffairs.com/205197/hacking/fortinet-fixes-critical-fortimanager-flaw-exploited-in-the-wild.html
+  - https://attack.mitre.org/techniques/T1190/
+severity: high
+confidence: high
+tags:
+  - fortinet
+  - fortimanager
+  - fortianalyzer
+  - cve-2026-147577
+  - ioc
+  - initial-access
+  - exploit

@@ -33,6 +33,9 @@ Unless otherwise noted, detections assume:
 | [T1190](detections/initial_access/T1190_nemesiis_route_probe/) | NemesIIS CVE-2026-142748: Probe Pattern in WAF Logs | Initial Access | High | Production |
 | [T1566.001](detections/initial_access/T1566.001_spearphishing_attachment/) | Suspicious Email Attachment Execution via Outlook | Initial Access | High | Production |
 | [T1552.001](detections/credential_access/T1552.001_cleartext_password_powershell/) | Cleartext Password in PowerShell Script | Credential Access | Medium | Production |
+| [T1190](detections/initial_access/T1190_fortinet_cve_2026_147577_ioc_traffic/) | Fortinet CVE-2026-147577: Traffic Involving Published IOC IPs | Initial Access | High | Production |
+| [T1190](detections/initial_access/T1190_fortinet_cve_2026_147577_admin_access/) | Fortinet CVE-2026-147577: FortiManager/FortiAnalyzer Admin Interface Access from Untrusted Source | Initial Access | High | Production |
+| [T1098](detections/persistence/T1098_fortinet_cve_2026_147577_fortigate_admin_change/) | Fortinet CVE-2026-147577: Admin or Account Changes on Managed FortiGate | Persistence | Medium | Production |
 
 ## Threat hunts
 
