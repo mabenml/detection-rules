@@ -9,10 +9,9 @@ data source requirements, and operational notes drawn from real-world deployment
 > have been generalized. Detections should be adapted to your data model and tested before
 > production deployment.
 
-> **Authorship:** All detection logic in this repository is human-authored and validated in
-> production environments. AI tooling (Claude Code) is used only for repository workflow —
-> file scaffolding, documentation formatting, and git operations — and has no involvement
-> in writing or modifying detection logic.
+> **Authorship:** All detection logic in this repository is human-authored and validated. AI tooling 
+> (Claude Code) is used only for repository workflow — file scaffolding, documentation formatting, 
+> and git operations.
 
 ## Structure
 
